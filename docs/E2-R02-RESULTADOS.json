@@ -589,7 +589,7 @@
     "isolatedURL": "http://127.0.0.1:4204/ciclos",
     "administrativeLimit": 200
   },
-  "latestReview": "review20261029",
+  "latestReview": "formalClosure20261104",
   "review20261028": {
     "evaluatedCommit": "86caef3a966db5ab5c26931ebddffa909289c2a6",
     "baseCommit": "5ef70c31a44fdc9a11a3ca02b8925f7677b46c91",
@@ -699,7 +699,7 @@
     "humanAcceptance": "PENDIENTE",
     "productionReadiness": "PENDIENTE_BLOQUEADA"
   },
-  "formalClosure": "PENDIENTE",
+  "formalClosure": "CERRADO_FUNCIONAL_Y_TECNICO_LOCAL_2026-11-04",
   "review20261029": {
     "at": "2026-10-29T18:35:17.734Z",
     "evaluatedSha": "d2f139dbd56d997815496036b1b95685bf9c05d2",
@@ -949,6 +949,32 @@
       "validaciones remotas Firebase",
       "producción",
       "10 R03"
+    ]
+  },
+  "formalClosure20261104": {
+    "date": "2026-11-04",
+    "status": "CERRADO_FUNCIONAL_Y_TECNICO_LOCAL",
+    "ownerAcceptance": "CONFIRMADA",
+    "ownerAcceptanceScope": [
+      "R02 ciclos, captura, Especiales, históricos y refresco",
+      "Complemento Eliminar usuario, aceptado separadamente"
+    ],
+    "technicalEvidence": {
+      "R02Rules": "23 PASS, 0 FAIL, 0 INCONCLUSIVE_EVALUATOR, exit 0",
+      "userDeletionRules": "2 PASS, separado",
+      "userDeletionFunctionsPreviousPass": 10
+    },
+    "acceptedApplication": {
+      "sha": "819e80b3bbcef27279c69608b89f5de8f685ccd0",
+      "buildId": "r02-refresh-819e80b3bbce"
+    },
+    "report": "E2-R02-CIERRE-FORMAL-2026-11-04.md",
+    "production": "PENDIENTE_BLOQUEADA",
+    "pending": [
+      "10 R03",
+      "límite administrativo de 200 documentos",
+      "R04 depuración con dependencias, respaldo, restauración y reversión",
+      "validaciones remotas, migración, capacidad y producción"
     ]
   }
 }

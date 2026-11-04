@@ -2,6 +2,8 @@
 
 **Corte: 4 de noviembre de 2026, America/Cancun.** Preparado por Codex para continuar desde otra cuenta, a petición del propietario. Este documento reúne el estado comprobado en Git y la evidencia existente; no constituye una nueva aceptación, ejecución completa de pruebas o autorización de producción.
 
+**Actualización de cierre:** la aceptación final posterior de R02 y del complemento Eliminar usuario se registra en [E2-R02-CIERRE-FORMAL-2026-11-04.md](E2-R02-CIERRE-FORMAL-2026-11-04.md). Esa declaración no modifica los límites de producción descritos en este documento.
+
 ## 1. Punto exacto de continuidad
 
 **Continuar en `codex/e2-r02-cierre-rules-20261030`. No partir de `main`.**
@@ -24,8 +26,8 @@ Estado de entregas:
 | Entrega / control | Validación técnica | Aceptación humana | Producción |
 | --- | --- | --- | --- |
 | R01 Seguridad y permisos | VALIDADA_LOCAL según fichas | APROBADA el 21/10 para los cambios revisados | Pendiente / bloqueada |
-| R02 Ciclo, captura y Especiales | Gate específico local: 23 PASS, 0 FAIL, 0 inconclusos, salida 0 | A/B 29/10 y corrección de refresco/Bitácora 30/10 aprobadas expresamente | Pendiente / bloqueada |
-| Complemento Eliminar usuario | 2 Rules PASS y 10 comprobaciones Functions previas conservadas | Separada; no incluida automáticamente en la aceptación R02 | Pendiente |
+| R02 Ciclo, captura y Especiales | Gate específico local: 23 PASS, 0 FAIL, 0 inconclusos, salida 0 | A/B 29/10, refresco/Bitácora 30/10 y cierre formal 04/11 | Pendiente / bloqueada |
+| Complemento Eliminar usuario | 2 Rules PASS y 10 comprobaciones Functions previas conservadas | Aceptado separadamente el 04/11; no se confunde con Rules ni producción | Pendiente / bloqueada |
 | R03 | 10 incumplimientos contractuales abiertos | No aceptada | No preparada |
 | R04–R08 | Pendientes según contrato; no inferir cumplimiento por existir pantallas | No aceptadas por este cierre | No preparadas |
 
@@ -103,7 +105,7 @@ Ver [refresco y evidencia dirigida](E2-R02-REFRESCO-2026-10-30.md), [preproducci
 - Recuperación ante fallo parcial y reintentos sin duplicar eventos. La finalización de Authentication se registra después de su resultado, vinculada a la operación y solicitante original; no se sustituye por el usuario que consulta.
 - No modifica ni elimina la cuenta institucional Google.
 
-Evidencia Rules separada de R02; diez comprobaciones Functions previas conservadas en el [cierre técnico](E2-R02-CIERRE-RULES-2026-10-30.md). La aceptación humana de este complemento sigue separada y pendiente; no inferirla de las aceptaciones A/B o refresco.
+Evidencia Rules separada de R02; diez comprobaciones Functions previas conservadas en el [cierre técnico](E2-R02-CIERRE-RULES-2026-10-30.md). La aceptación humana de este complemento se registró separadamente el 04/11 en el [cierre formal](E2-R02-CIERRE-FORMAL-2026-11-04.md); no se infiere de las aceptaciones A/B o refresco.
 
 ## 4. Evidencia técnica y ocho incumplimientos históricos R02
 
@@ -196,7 +198,7 @@ Corresponde a R04 definir/implementar depuración controlada, respaldo externo v
 | R06 | Identidad canónica de docentes, migración y conservación histórica según contrato |
 | R07 | Validación transversal, concurrencia, CI y controles de rendimiento; no posponer controles críticos hasta el final |
 | R08 | SAEKO, después de las condiciones previas; credenciales sólo en servidor |
-| Eliminar usuario | Aceptación humana propia, además de evidencia técnica; recuperación y observación operativa en entorno autorizado |
+| Eliminar usuario | Aceptación humana propia registrada el 04/11, además de evidencia técnica; recuperación y observación operativa de producción siguen pendientes |
 | Datos históricos | Registros sin identidad/descripcion recuperable conservan su limitación; no inventar ni atribuir al consultante |
 | Producción | Validación remota autorizada de Rules/Functions, migración, restauración/reversión, capacidad, configuración institucional y smoke de versión desplegada |
 
