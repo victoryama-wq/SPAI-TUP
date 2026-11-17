@@ -1,11 +1,10 @@
 import config from './local-emulators.json';
 import accounts from './local-accounts.json';
-import reviewAccounts from './local-review-accounts.json';
 
-/** Fixed loopback-only acceptance suite. Never selected by the production build. */
+/** R03 local-only candidate. Accounts must match the isolated review fixtures. */
 export const environment = {
   mode: 'local' as 'local' | 'production', production: false,
-  demoAccounts: [...accounts, ...reviewAccounts],
+  demoAccounts: accounts,
   emulators: { ...config, auth:19099, firestore:18080, functions:15001, storage:19199 },
   firebase: {
     apiKey:'demo-spai-tup-not-a-real-key', authDomain:'127.0.0.1', projectId:config.projectId,

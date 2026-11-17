@@ -31,6 +31,11 @@ export interface SystemNotification {
   readBy: string[];
   createdAt: string;
   milestone?: number;
+  r03EventId?: string;
+  actorArea?: string;
+  emailStatus?: string;
+  emailAttempts?: number;
+  emailError?: string | null;
 }
 
 export interface CreateSystemNotificationPayload {
@@ -127,7 +132,7 @@ export class SystemNotificationsRepository {
   }
 
   create(payload: CreateSystemNotificationPayload): Promise<unknown> {
-    return addDoc(collection(this.firestore, SYSTEM_NOTIFICATIONS_COLLECTION), {
+    const data = {
       title: payload.title,
       message: payload.message,
       target: 'SISTEMAS',
@@ -139,7 +144,12 @@ export class SystemNotificationsRepository {
       actorRole: payload.actorRole,
       readBy: [],
       createdAt: new Date().toISOString(),
-    });
+    };
+    const prefix = payload.type === 'AGENDA_EQUIPO' && payload.entity === 'agenda_operativa_equipo' ? 'agenda_'
+      : payload.type === 'DOCENTE_NUEVO' && payload.entity === 'docentes' ? 'docente_nuevo_' : '';
+    return prefix
+      ? setDoc(doc(this.firestore, SYSTEM_NOTIFICATIONS_COLLECTION, prefix + payload.entityId), data)
+      : addDoc(collection(this.firestore, SYSTEM_NOTIFICATIONS_COLLECTION), data);
   }
 
   createForAcademicCoordinator(payload: CreateAcademicNotificationPayload): Promise<unknown> {

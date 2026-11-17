@@ -1,6 +1,9 @@
 import { Injectable } from '@angular/core';
 import { AppUser, ModuleAccess } from './users.repository';
 import { PermissionLevel } from './custom-roles.repository';
+import { environment } from '../../../../environments/environment';
+import { consolidatedLocal } from '../../../core/data/consolidated-local';
+import { r04FirebasePrepared } from '../../../core/data/retirement-operator-local';
 export type ModuleKey = keyof ModuleAccess;
 export function hasAccess(user: AppUser | null | undefined, module: ModuleKey, edit = false): boolean {
   if (user?.deletedAt || user?.status !== 'Activo' || user.permissionSchemaVersion !== 2 || user.identityAliasOf || user.delegationActive === false) return false;
@@ -22,4 +25,16 @@ export class ModulePermissionService {
 }
 
 export function isSystems(user: AppUser | null | undefined): boolean { return !user?.deletedAt && user?.status === 'Activo' && !user.identityAliasOf && user.delegationActive !== false && user.permissionSchemaVersion === 2 && (user.baseRole === 'ADMIN_GENERAL' || user.baseRole === 'ADMIN_OPERATIVO'); }
+// Reading one's own requests is not permission to enter the institutional inbox.
+export function canOpenSystemsInbox(user: AppUser | null | undefined): boolean {
+  return isSystems(user) && hasAccess(user,'solicitudes') &&
+    (user?.baseRole==='ADMIN_GENERAL' || user?.scope?.programs.includes('*')===true);
+}
 export function hasCapability(user: AppUser | null | undefined, capability: string): boolean { return isSystems(user) && (user?.baseRole === 'ADMIN_GENERAL' || Boolean(user?.capabilities?.includes(capability))); }
+export function canOpenAssignmentRecovery(user: AppUser | null | undefined): boolean { return hasCapability(user,'VIEW_DELETED_ASSIGNMENTS'); }
+export function canQueryRetiredCycles(user: AppUser | null | undefined): boolean {
+  return (r04FirebasePrepared() || (environment.mode==='local' && (window.location.port==='4223'||consolidatedLocal()))) && hasCapability(user,'VIEW_RETIRED_CYCLES');
+}
+export function canOpenPrivateRecovery(user: AppUser | null | undefined): boolean {
+  return canOpenAssignmentRecovery(user)||canQueryRetiredCycles(user);
+}

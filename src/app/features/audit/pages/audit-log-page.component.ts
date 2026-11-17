@@ -1,7 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { afterRenderEffect, Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { afterRenderEffect, Component, computed, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { auditReopenReason, auditCycleTransition } from '../../../core/data/audit-display';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { canOpenPrivateRecovery } from '../../users/data/module-permission.service';
 import {
   AuditLogEntry,
   AuditLogRepository,
@@ -9,6 +11,10 @@ import {
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AssignmentChangeNotificationsRepository } from '../../../core/data/assignment-change-notifications.repository';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
+import { AssignmentRecoveryPageComponent } from './assignment-recovery-page.component';
+import { EffectAuditDetailComponent } from './effect-audit-detail.component';
+import { environment } from '../../../../environments/environment';
+import { consolidatedLocal } from '../../../core/data/consolidated-local';
 
 type PeriodFilter = 'Todos' | 'Hoy' | '7 dias' | '30 dias';
 
@@ -20,12 +26,13 @@ interface SummaryRow {
 @Component({
   selector: 'app-audit-log-page',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink, AssignmentRecoveryPageComponent, EffectAuditDetailComponent],
   providers: [AuditLogRepository],
   templateUrl: './audit-log-page.component.html',
   styleUrl: './audit-log-page.component.css',
 })
 export class AuditLogPageComponent {
+  readonly showRecovery = input(false);
   readonly reasonDialog = viewChild<ElementRef<HTMLDialogElement>>('reasonDialog');
   private readonly reasonEntryId = signal<string | null>(null);
   private reasonOpener: HTMLElement | null = null;
@@ -44,10 +51,14 @@ export class AuditLogPageComponent {
     });
   }
   reopenReason(entry: AuditLogEntry): string | null { return auditReopenReason(entry as unknown as Record<string, unknown>); }
+  entryReason(entry: AuditLogEntry): string | null {
+    return this.reopenReason(entry) ?? (typeof entry.reason === 'string' && entry.reason.trim() ? entry.reason.trim() : null);
+  }
+  reasonTitle(entry: AuditLogEntry): string { return this.reopenReason(entry) ? 'Motivo de reapertura' : 'Motivo registrado'; }
   cycleTransition(entry: AuditLogEntry): string { return auditCycleTransition(entry as unknown as Record<string, unknown>); }
   reasonSummary(reason: string): string { return reason.length > 160 ? reason.slice(0, 160) + '…' : reason; }
   showReason(entry: AuditLogEntry, event: Event): void {
-    if (!this.entries().some(current => current.id === entry.id) || !this.reopenReason(entry)) return;
+    if (!this.entries().some(current => current.id === entry.id) || !this.entryReason(entry)) return;
     this.reasonOpener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
     this.reasonEntryId.set(entry.id);
   }
@@ -55,6 +66,10 @@ export class AuditLogPageComponent {
   private readonly auditLogRepository = inject(AuditLogRepository);
   private readonly cyclesRepository = inject(CyclesRepository);
   private readonly userSessionService = inject(UserSessionService);
+  readonly canOpenRecovery=computed(()=>canOpenPrivateRecovery(this.userSessionService.session()?.appUser));
+  readonly canOpenEffectAudit=computed(()=>((environment as {protectedOperations?:boolean}).protectedOperations===true || environment.mode==='local'&&(window.location.port==='4222'||consolidatedLocal()))
+    && this.userSessionService.session()?.appUser?.baseRole==='ADMIN_GENERAL'
+    && this.userSessionService.session()?.appUser?.status==='Activo');
   private readonly assignmentChangeNotificationsRepository = inject(AssignmentChangeNotificationsRepository);
   private readonly metadataKeysToHide = new Set([
     'action',
@@ -267,6 +282,7 @@ export class AuditLogPageComponent {
   }
 
   moduleLabel(value: string): string {
+    if (typeof value !== 'string' || !value.trim()) return 'Módulo no registrado';
     const labels: Record<string, string> = {
       asignaciones: 'Asignaciones',
       assignments: 'Asignaciones',
@@ -291,7 +307,17 @@ export class AuditLogPageComponent {
   }
 
   actionLabel(value: string): string {
+    if (typeof value !== 'string' || !value.trim()) return 'Acción no registrada';
     const labels: Record<string, string> = {
+      saveuser: 'Perfil guardado',
+      'r04.delete.request': 'Solicitud de baja',
+      'r04.delete.resolve': 'Seguimiento de baja',
+      'r04.delete.loaded': 'Baja recuperable en SPAI',
+      'r04.delete.capture': 'Baja sin recuperación en SPAI',
+      'moodle.confirm': 'Confirmación de actualización Moodle',
+      'r04.moodleretirement.confirm': 'Declaración de retiro en Moodle',
+      'r04.moodlerestoration.reconcile': 'Conciliación Moodle tras restaurar',
+      'r04.assignment.restore': 'Restauración de asignación',
       create: 'Alta',
       created: 'Alta',
       update: 'Edicion',
@@ -399,7 +425,9 @@ export class AuditLogPageComponent {
 
   private buildSummary(values: string[], limit: number): SummaryRow[] {
     const counts = values.reduce<Record<string, number>>((summary, value) => {
-      const label = value.trim();
+      // Historical/incomplete records must not stop the rest of the audit view.
+      // Missing labels stay missing; never infer them from the current viewer.
+      const label = typeof value === 'string' ? value.trim() : '';
       if (!label) {
         return summary;
       }
@@ -436,7 +464,7 @@ export class AuditLogPageComponent {
   }
 
   private normalize(value: string): string {
-    return value
+    return (typeof value === 'string' ? value : '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
@@ -447,7 +475,7 @@ export class AuditLogPageComponent {
   }
 
   private toReadableLabel(value: string): string {
-    return value
+    return (typeof value === 'string' ? value : '')
       .replace(/[_-]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()

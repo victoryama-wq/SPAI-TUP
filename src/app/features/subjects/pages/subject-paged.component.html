@@ -1,0 +1,20 @@
+<section class="preview-panel" aria-label="Consulta paginada de asignaturas">
+  <a class="secondary-action" routerLink="/asignaturas">Volver a asignaturas</a>
+  <h3>Consulta paginada de asignaturas</h3>
+  <div class="preview-actions">
+    <label>Buscar <input [(ngModel)]="search" placeholder="ID o nombre" /></label>
+    <label>Estado <select [(ngModel)]="status"><option value="">Todos</option><option value="Activo">Activo</option><option value="Inactivo">Inactivo</option></select></label>
+    <button class="secondary-action" type="button" [disabled]="loading()" (click)="apply()">Aplicar filtros</button>
+  </div>
+  @if (loading()) { <p role="status">Consultando asignaturas…</p> }
+  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="retry()">Reintentar</button></p> }
+  @if (total() !== null) {
+    <p>{{ total() }} asignaturas en la consulta autorizada.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>ID</th><th>Asignatura</th><th>Estado</th></tr></thead>
+      <tbody>@for (row of rows(); track row.id) { <tr><td>{{ row.subjectId }}</td><td>{{ row.name }}</td><td>{{ row.status }}</td></tr> }</tbody>
+    </table></div>
+    <div class="pagination"><button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Anterior</button>
+      <span>Página {{ page() }}</span><button type="button" [disabled]="loading() || !next()" (click)="following()">Siguiente</button></div>
+  }
+</section>

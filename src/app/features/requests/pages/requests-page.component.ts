@@ -1,8 +1,12 @@
-import { hasAccess, isSystems } from '../../users/data/module-permission.service';
+import {R04DeletionPanelComponent} from '../../../shared/r04-deletion-panel.component';
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
+import {R03OperationNoticeComponent} from '../../../shared/r03-operation-notice.component';
+import { canOpenSystemsInbox, hasAccess, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import {toSignal} from '@angular/core/rxjs-interop';
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AuditLogRepository } from '../../../core/data/audit-log.repository';
 import { SystemNotificationsRepository } from '../../../core/data/system-notifications.repository';
@@ -20,6 +24,8 @@ import {
   SystemRequestsRepository,
   SystemRequestStatus,
 } from '../../system-requests/data/system-requests.repository';
+import { canAttendMoodleIdFollowUp, MoodleIdFollowUpTarget } from '../../system-requests/data/moodle-id-follow-up.service';
+import { MoodleIdFollowUpDialogComponent, MoodleIdFollowUpOutcome } from '../../system-requests/ui/moodle-id-follow-up-dialog.component';
 import { Subject, SubjectsRepository } from '../../subjects/data/subjects.repository';
 import { Teacher, TeachersRepository } from '../../teachers/data/teachers.repository';
 import {
@@ -32,7 +38,7 @@ import {
 
 type RequestTab = 'RECIBIDAS' | 'ENVIADAS' | 'TODAS';
 type RequestStatusFilter = SharedRequestStatus | 'TODOS';
-type ResponseAction = 'ACEPTADA' | 'RECHAZADA';
+type ResponseAction = 'ACEPTADA' | 'RECHAZADA' | 'CANCELADA';
 type SystemResponseAction = Exclude<SystemRequestStatus, 'PENDIENTE'>;
 type SystemRequestStatusFilter = SystemRequestStatus | 'TODOS';
 type SystemRequestTypeFilter = SystemRequest['type'] | 'TODOS';
@@ -64,7 +70,7 @@ interface ActiveFilterChip {
 
 @Component({
   selector: 'spai-requests-page',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, R03OperationNoticeComponent, R04DeletionPanelComponent, MoodleIdFollowUpDialogComponent],
   providers: [
     AssignmentsRepository,
     AuditLogRepository,
@@ -78,6 +84,24 @@ interface ActiveFilterChip {
   styleUrl: './requests-page.component.css',
 })
 export class RequestsPageComponent {
+  private readonly requestedView=signal<'GENERAL'|'BAJAS'>('GENERAL');
+  readonly canSeeDeletionRequests=computed(()=>hasCapability(this.session()?.appUser,'RESOLVE_ASSIGNMENT_DELETION'));
+  readonly requestsView=computed(()=>this.canSeeDeletionRequests()?this.requestedView():'GENERAL');
+  switchRequestsView(view:'GENERAL'|'BAJAS'):void{
+    if(this.responseBusy||this.operations.submitting()||(view==='BAJAS'&&!this.canSeeDeletionRequests()))return;
+    this.requestedView.set(view);
+  }
+  readonly refreshR03Query=()=>this.sharedRequestsRepository.refreshFromServer();
+  readonly operations=inject(R03OperationsService);
+  responseBusy=false;
+  requestRevision=0;
+  systemRequestRevision=0;
+  responseCycleRevision=0;
+  responseTeacherRevision=0;
+  selectedResolutionTeacher='';
+  directSourceSnapshot:AcademicAssignment|null=null;
+  selectResolutionTeacher(id:string):void{this.selectedResolutionTeacher=id;this.responseTeacherRevision=(this.teachers().find(t=>t.id===id) as (Teacher & {revision?:number})|undefined)?.revision??0;}
+  responseSource:AcademicAssignment|null=null;
   private readonly assignmentsRepository = inject(AssignmentsRepository);
   private readonly auditLogRepository = inject(AuditLogRepository);
   private readonly confirmationDialogService = inject(ConfirmationDialogService);
@@ -102,7 +126,10 @@ export class RequestsPageComponent {
   readonly systemRequestsReady = this.systemRequestsRepository.ready;
   readonly systemReadState = this.systemRequestsRepository.readState;
   readonly systemReadMessage = this.systemRequestsRepository.readMessage;
-  retrySystemRequests(): void { this.systemRequestsRepository.retry(); }
+  readonly operationalRequests = computed(() => this.requests().filter(r=>this.requestTypeFor(r)!=='COMPARTIR_CLASE'));
+  readonly inboxReady = computed(() => this.systemRequestsReady() && this.sharedRequestsRepository.ready());
+  readonly inboxReadMessage = computed(() => !this.systemRequestsReady()?this.systemReadMessage():this.sharedRequestsRepository.readMessage());
+  retrySystemRequests(): void { this.systemRequestsRepository.retry(); void this.sharedRequestsRepository.refreshFromServer().catch(()=>undefined); }
   readonly subjects = this.subjectsRepository.subjects;
   readonly teachers = this.teachersRepository.teachers;
   readonly session = this.userSessionService.session;
@@ -127,6 +154,7 @@ export class RequestsPageComponent {
   isRequestModalOpen = false;
   isResponseModalOpen = false;
   isSystemResponseModalOpen = false;
+  readonly selectedIdFollowUp = signal<MoodleIdFollowUpTarget | null>(null);
   selectedRequestId: string | null = null;
   selectedSystemRequestId: string | null = null;
   responseAction: ResponseAction = 'ACEPTADA';
@@ -173,10 +201,7 @@ export class RequestsPageComponent {
     return this.userPrograms().sort((a, b) => a.localeCompare(b, 'es'));
   });
 
-  readonly canSeeAllRequests = computed(() => {
-    const appUser = this.session()?.appUser;
-    return isSystems(appUser) && hasAccess(appUser, 'solicitudes') && (appUser?.baseRole === 'ADMIN_GENERAL' || appUser?.scope?.programs.includes('*') === true);
-  });
+  readonly canSeeAllRequests = computed(() => canOpenSystemsInbox(this.session()?.appUser));
 
   readonly canUseRequests = computed(() => {
     const appUser = this.session()?.appUser;
@@ -402,7 +427,7 @@ export class RequestsPageComponent {
   );
 
   readonly pendingSystemRequestsCount = computed(
-    () => this.systemRequests().filter((request) => request.status === 'PENDIENTE').length,
+    () => this.systemRequests().filter(r=>r.status==='PENDIENTE').length + this.operationalRequests().filter(r=>r.status==='PENDIENTE').length,
   );
 
   readonly inProgressSystemRequestsCount = computed(
@@ -410,15 +435,25 @@ export class RequestsPageComponent {
   );
 
   readonly closedSystemRequestsCount = computed(
-    () => this.systemRequests().filter((request) => ['ATENDIDA', 'RECHAZADA'].includes(request.status)).length,
+    () => this.systemRequests().filter(r=>['ATENDIDA','RECHAZADA','CANCELADA'].includes(r.status)).length + this.operationalRequests().filter(r=>r.status!=='PENDIENTE').length,
   );
 
+  private readonly idParams=toSignal(this.route.queryParamMap,{initialValue:this.route.snapshot.queryParamMap});
+  readonly focusedFollowUp=computed(()=>this.idParams().get('seguimiento')??'');
+  clearFollowUp():void{void this.router.navigate([],{relativeTo:this.route,queryParams:{seguimiento:null},queryParamsHandling:'merge'});}
+  readonly visibleOperationalRequests = computed(() => {
+    if(this.focusedFollowUp())return [];
+    const search=this.normalizeSearch(this.systemSearchTerm()),status=this.systemStatusFilter(),type=this.systemTypeFilter();
+    return this.operationalRequests().filter(r=>(status==='TODOS'||(r.status==='ACEPTADA'?'ATENDIDA':r.status)===status) &&
+      (type==='TODOS'||this.requestTypeFor(r)===type) && (!search||this.normalizeSearch([r.reason,r.requestMessage,r.requestedByName,r.cycle,r.destinationGroup,r.requestedProgram].join(' ')).includes(search)));
+  });
   readonly visibleSystemRequests = computed(() => {
     const search = this.normalizeSearch(this.systemSearchTerm());
     const status = this.systemStatusFilter();
     const type = this.systemTypeFilter();
 
     return this.systemRequests().filter((request) => {
+      if(this.focusedFollowUp())return request.id===this.focusedFollowUp() && request.type==='SEGUIMIENTO_ID_MOODLE';
       const searchable = this.normalizeSearch([
         request.title,
         request.detail,
@@ -464,6 +499,7 @@ export class RequestsPageComponent {
     });
 
     this.route.queryParamMap.subscribe((params) => {
+      if(params.get('seguimiento'))this.requestedView.set('GENERAL');
       const sourceAssignmentId = params.get('origen') ?? params.get('sourceAssignmentId');
 
       if (!sourceAssignmentId) {
@@ -551,6 +587,7 @@ export class RequestsPageComponent {
   }
 
   updateRequestForm(patch: Partial<RequestForm>): void {
+    if(patch.sourceAssignmentId!==undefined){const item=this.assignments().find(a=>a.id===patch.sourceAssignmentId);this.directSourceSnapshot=item?{...item}:null;}
     this.requestForm.update((form) => ({ ...form, ...patch }));
   }
 
@@ -578,6 +615,7 @@ export class RequestsPageComponent {
 
   openRequestModal(sourceAssignmentId = ''): void {
     if (!this.canUseRequests()) return;
+    this.directSourceSnapshot=this.assignments().find(a=>a.id===sourceAssignmentId)??null;
     this.formErrors = [];
     this.formMessage = '';
     this.sourceSearchTerm.set('');
@@ -594,126 +632,43 @@ export class RequestsPageComponent {
     this.requestForm.set(this.emptyRequestForm());
   }
 
-  createRequest(): void {
-    this.formMessage = '';
-    this.formErrors = this.validateRequestForm();
-
-    if (this.formErrors.length) {
-      return;
-    }
-
-    if (this.requestForm().requestType !== 'COMPARTIR_CLASE') {
-      this.createOperationalRequest();
-      return;
-    }
-
-    const source = this.selectedSourceAssignment();
-    const destinationGroup = this.selectedDestinationGroup();
-
-    if (!source || !destinationGroup) {
-      this.formErrors = ['Selecciona una asignacion origen y un grupo destino validos.'];
-      return;
-    }
-
-    const actor = this.requestActorData();
-    const requestId = this.sharedRequestsRepository.createRequest({
-      cycle: source.cycle,
-      sourceAssignmentId: source.id,
-      sourceCoordination: this.programCoordinator(source.program),
-      destinationCoordination: this.programCoordinator(destinationGroup.programAbbreviation),
-      sourceProgram: source.program,
-      destinationProgram: destinationGroup.programAbbreviation,
-      sourceGroup: source.group,
-      destinationGroup: destinationGroup.fullGroup,
-      subjectId: source.subjectId,
-      subjectName: source.subjectName,
-      moodleId: source.moodleId,
-      teacherMoodleUser: source.teacherMoodleUser,
-      teacherName: source.teacherName,
-      requestMessage: this.requestForm().message,
-      actor,
-    });
-
-    this.auditLogRepository.register({
-      module: 'Solicitudes',
-      action: 'SOLICITUD_CREADA',
-      description: `Se solicito compartir ${source.subjectId} de ${source.group} con ${destinationGroup.fullGroup}.`,
-      user: actor.userName,
-      userRole: actor.userRole,
-      entity: 'solicitudes_compartidas',
-      entityId: requestId,
-      metadata: {
-        cycle: source.cycle,
-        sourceAssignmentId: source.id,
-        sourceProgram: source.program,
-        sourceGroup: source.group,
-        destinationProgram: destinationGroup.programAbbreviation,
-        destinationGroup: destinationGroup.fullGroup,
-        moodleId: source.moodleId,
-      },
-    });
-
-    this.formMessage = 'Solicitud creada correctamente.';
-    this.closeRequestModal();
+  async createRequest():Promise<void>{
+    if(this.responseBusy||this.operations.unknown())return;
+    this.formErrors=this.validateRequestForm();if(this.formErrors.length)return;
+    this.responseBusy=true;
+    try{
+      if(this.requestForm().requestType==='COMPARTIR_CLASE'){
+        const source=this.directSourceSnapshot,group=this.selectedDestinationGroup();
+        if(!source||!group)throw Error('Selecciona asignación y grupo.');
+        await this.assignmentsRepository.linkGroup({...source},group.fullGroup,this.requestForm().reason);
+        this.formMessage='Vinculación confirmada. La carga Moodle se conserva.';
+      }else{
+        await this.createOperationalRequest();
+        this.formMessage='Solicitud confirmada por el servidor.';
+      }
+      this.closeRequestModal();
+      await this.operations.refreshAfterConfirmation(()=>this.sharedRequestsRepository.refreshFromServer(),'solicitudes_compartidas');
+    }catch(e){this.formErrors=[e instanceof Error?e.message:'No se recibió confirmación.'];}
+    finally{this.responseBusy=false;}
   }
-
-  private createOperationalRequest(): void {
-    const actor = this.requestActorData();
-    const form = this.requestForm();
-    const program = form.program.trim().toUpperCase();
-    const subject = this.selectedSpecialSubject();
-    const teacher = this.selectedSpecialTeacher();
-    const requestId = this.sharedRequestsRepository.createRequest({
-      requestType: form.requestType,
-      cycle: form.cycle,
-      targetCycle: form.cycle,
-      requestedProgram: program,
-      reason: form.reason,
-      groupFullGroup: form.groupFullGroup,
-      groupCode: form.groupCode,
-      groupSection: form.groupSection,
-      groupProgramName: this.programName(program),
-      groupModality: form.groupModality,
-      groupShift: form.groupShift,
-      groupAcademicArea: form.groupAcademicArea,
-      specialSubjectId: subject?.subjectId,
-      specialSubjectName: subject?.name,
-      specialMoodleId: form.specialMoodleId,
-      specialTeacherMoodleUser: form.specialTeacherMoodleUser,
-      specialTeacherName: form.specialTeacherMoodleUser === 'temporalmente_sin_docente'
-        ? 'TEMPORALMENTE SIN DOCENTE'
-        : teacher?.fullName,
-      specialStudentEnrollments: this.normalizedStudentEnrollments(form.specialStudentEnrollments),
-      requestMessage: form.message,
-      actor,
+  private async createOperationalRequest():Promise<void>{
+    const f=this.requestForm();
+    await this.sharedRequestsRepository.createRequest({
+      requestType:f.requestType,cycle:f.cycle,targetCycle:f.cycle,requestedProgram:f.program,reason:f.reason,
+      destinationGroup:f.destinationGroup,groupFullGroup:f.groupFullGroup,groupCode:f.groupCode,groupSection:f.groupSection,
+      groupProgramName:this.programName(f.program),groupModality:f.groupModality,groupShift:f.groupShift,groupAcademicArea:f.groupAcademicArea,
+      specialSubjectId:f.specialSubjectId,specialMoodleId:f.specialMoodleId,specialTeacherMoodleUser:f.specialTeacherMoodleUser,
+      specialStudentEnrollments:f.specialStudentEnrollments,requestMessage:f.message,actor:this.requestActorData(),
     });
-
-    this.auditLogRepository.register({
-      module: 'Solicitudes',
-      action: 'SOLICITUD_CREADA',
-      description: `Se creo solicitud operativa ${this.requestTypeLabel(form.requestType)} para ${program}.`,
-      user: actor.userName,
-      userRole: actor.userRole,
-      entity: 'solicitudes_compartidas',
-      entityId: requestId,
-      metadata: {
-        requestType: form.requestType,
-        cycle: form.cycle,
-        program,
-        groupFullGroup: form.groupFullGroup,
-        specialSubjectId: subject?.subjectId ?? '',
-      },
-    });
-
-    this.formMessage = 'Solicitud creada correctamente.';
-    this.closeRequestModal();
   }
-
   openResponseModal(request: SharedClassRequest, action: ResponseAction): void {
     if (!this.canRespondRequest(request)) {
       return;
     }
 
+    this.requestRevision=request.revision??0;
+    this.responseSource=this.sourceAssignmentFor(request);
+    this.responseCycleRevision=this.cycles().find(c=>c.code===request.cycle)?.revision??0;
     this.selectedRequestId = request.id;
     this.responseAction = action;
     this.responseObservations = '';
@@ -722,64 +677,45 @@ export class RequestsPageComponent {
   }
 
   closeResponseModal(): void {
+    if(this.responseBusy)return;
     this.isResponseModalOpen = false;
     this.selectedRequestId = null;
     this.responseErrors = [];
     this.responseObservations = '';
   }
 
-  saveResponse(): void {
-    const request = this.selectedRequest();
-
-    if (!request) {
-      this.responseErrors = ['No se encontro la solicitud seleccionada.'];
-      return;
-    }
-
-    this.responseErrors = this.validateResponse(request);
-
-    if (this.responseErrors.length) {
-      return;
-    }
-
-    if (this.responseAction === 'ACEPTADA') {
-      this.acceptRequest(request);
-      return;
-    }
-
-    this.rejectRequest(request);
+  async saveResponse():Promise<void>{
+    const request=this.selectedRequest();if(!request||this.responseBusy||this.operations.unknown())return;
+    if(this.responseObservations.trim().length<4){this.responseErrors=['Escribe un motivo de al menos cuatro caracteres.'];return;}
+    this.responseBusy=true;
+    try{
+      if(this.responseAction==='ACEPTADA')await this.acceptRequest(request);
+      else if(this.responseAction==='CANCELADA')await this.sharedRequestsRepository.cancelRequest(request.id,this.requestActorData(),this.responseObservations,this.requestRevision);
+      else await this.rejectRequest(request);
+      this.formMessage='Operación confirmada; se conserva el registro histórico.';
+      this.responseBusy=false;this.closeResponseModal();
+      await this.operations.refreshAfterConfirmation(()=>this.sharedRequestsRepository.refreshFromServer(),'solicitudes_compartidas');
+    }catch(e){this.responseErrors=[e instanceof Error?e.message:'No se recibió confirmación.'];}
+    finally{this.responseBusy=false;}
   }
-
-  cancelRequest(request: SharedClassRequest): void {
-    if (!this.canCancelRequest(request)) {
-      return;
-    }
-
-    const actor = this.requestActorData();
-
-    this.sharedRequestsRepository.cancelRequest(request.id, actor);
-    this.auditLogRepository.register({
-      module: 'Solicitudes',
-      action: 'SOLICITUD_CANCELADA',
-      description: `Se cancelo la solicitud para compartir ${request.subjectId} con ${request.destinationGroup}.`,
-      user: actor.userName,
-      userRole: actor.userRole,
-      entity: 'solicitudes_compartidas',
-      entityId: request.id,
-      metadata: {
-        cycle: request.cycle,
-        sourceAssignmentId: request.sourceAssignmentId,
-        destinationGroup: request.destinationGroup,
-      },
-    });
-    this.formMessage = 'Solicitud cancelada.';
+  cancelRequest(request:SharedClassRequest):void{
+    if(!this.canCancelRequest(request))return;
+    this.requestRevision=request.revision??0;this.selectedRequestId=request.id;
+    this.responseAction='CANCELADA';this.responseObservations='';this.responseErrors=[];this.isResponseModalOpen=true;
   }
-
   openSystemResponseModal(request: SystemRequest, action: SystemResponseAction): void {
     if (!this.canRespondSystemRequest(request)) {
       return;
     }
+    if (request.type === 'SEGUIMIENTO_ID_MOODLE' && action === 'ATENDIDA') {
+      this.selectedIdFollowUp.set({ requestId: request.id });
+      return;
+    }
 
+    this.selectedResolutionTeacher=request.teacherId??'';
+    this.systemRequestRevision=request.revision??0;
+    this.responseCycleRevision=this.cycles().find(c=>c.code===request.cycle)?.revision??0;
+    this.responseTeacherRevision=(this.teachers().find(t=>t.id===request.teacherId) as (Teacher & {revision?:number})|undefined)?.revision??0;
     this.selectedSystemRequestId = request.id;
     this.systemResponseAction = action;
     this.systemResponseObservations = '';
@@ -788,143 +724,41 @@ export class RequestsPageComponent {
   }
 
   closeSystemResponseModal(): void {
+    if(this.responseBusy)return;
     this.isSystemResponseModalOpen = false;
     this.selectedSystemRequestId = null;
     this.systemResponseObservations = '';
     this.responseErrors = [];
   }
 
-  async saveSystemResponse(): Promise<void> {
-    const request = this.selectedSystemRequest();
-    const session = this.session();
-    const appUser = session?.appUser;
-
-    if (!request || !appUser || !session || !this.canRespondSystemRequest(request)) {
-      this.responseErrors = ['No se encontro la solicitud seleccionada.'];
-      return;
-    }
-
-    if (this.systemResponseAction === 'RECHAZADA' && !this.systemResponseObservations.trim()) {
-      this.responseErrors = ['Captura el motivo del rechazo.'];
-      return;
-    }
-
-    try {
-      const actorId = appUser.id || session.authUid;
-      const teacherActivation = await this.activateTeacherWhenSystemRequestIsAttended(request, {
-        id: actorId,
-        name: appUser.name,
-        role: appUser.role,
-      });
-      const responseFromTeacherActivation = teacherActivation
-        ? teacherActivation.activated
-          ? `Docente ${teacherActivation.teacher.fullName} validado automaticamente desde Solicitudes.`
-          : `Docente ${teacherActivation.teacher.fullName} ya estaba validado.`
-        : '';
-      const systemResponse = this.systemResponseObservations.trim() || responseFromTeacherActivation;
-
-      await this.systemRequestsRepository.updateRequestStatus(request.id, {
-        status: this.systemResponseAction,
-        systemResponse,
-        respondedBy: actorId,
-        respondedByName: appUser.name,
-        respondedByRole: appUser.role,
-      });
-
-      let notificationWarning = teacherActivation?.notificationWarning ?? '';
-
-      try {
-        await this.systemNotificationsRepository.createForAcademicCoordinatorOnce(
-          this.systemRequestStatusNotificationId(request, this.systemResponseAction),
-          {
-            title: 'Actualizacion de solicitud',
-            message: this.academicSystemRequestNotificationMessage(request, this.systemResponseAction, systemResponse),
-            type: 'SOLICITUD_SISTEMAS',
-            entity: 'solicitudes_sistemas',
-            entityId: request.id,
-            targetUserId: request.requestedBy,
-            actorId,
-            actorName: appUser.name,
-            actorRole: appUser.role,
-          },
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Error desconocido';
-        notificationWarning = ` No se pudo enviar la notificacion a Coordinacion Academica: ${message}`;
-      }
-
-      this.auditLogRepository.register({
-        module: 'Solicitudes',
-        action: 'SOLICITUD_SISTEMAS_ACTUALIZADA',
-        description: `Se actualizo solicitud a Sistemas ${request.title} a ${this.systemRequestStatusLabel(this.systemResponseAction)}.`,
-        user: appUser.name,
-        userRole: appUser.role,
-        entity: 'solicitudes_sistemas',
-        entityId: request.id,
-        metadata: {
-          cycle: request.cycle,
-          status: this.systemResponseAction,
-          requestedBy: request.requestedByName,
-          teacherId: teacherActivation?.teacher.id ?? '',
-          teacherValidatedFromRequest: teacherActivation?.activated ?? false,
-        },
-      });
-
-      this.formMessage = teacherActivation?.activated
-        ? `Solicitud atendida y docente validado correctamente.${notificationWarning}`
-        : `Solicitud a Sistemas actualizada correctamente.${notificationWarning}`;
-      this.closeSystemResponseModal();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Error desconocido';
-      this.responseErrors = [`No se pudo actualizar la solicitud. ${message}`];
-    }
+  finishIdFollowUp(outcome: MoodleIdFollowUpOutcome): void {
+    this.selectedIdFollowUp.set(null);
+    if (outcome === 'confirmed') this.formMessage = 'Gestión confirmada por el servidor. Se conserva la historia.';
   }
 
-  async deleteSystemRequest(request: SystemRequest): Promise<void> {
-    const session = this.session();
-    const appUser = session?.appUser;
-
-    if (!appUser || !this.canDeleteSystemRequest()) {
-      return;
-    }
-
-    const confirmed = await this.confirmationDialogService.confirm({
-      title: 'Eliminar solicitud de prueba',
-      message: `Se eliminara la solicitud "${request.title}" de la bandeja de Sistemas. Esta accion no se puede deshacer.`,
-      confirmLabel: 'Eliminar',
-      cancelLabel: 'Conservar',
-      tone: 'danger',
-    });
-
-    if (!confirmed) {
-      return;
-    }
-
-    try {
-      await this.systemRequestsRepository.removeRequest(request.id, appUser.id || session.authUid);
-
-      this.auditLogRepository.register({
-        module: 'Solicitudes',
-        action: 'SOLICITUD_SISTEMAS_ELIMINADA',
-        description: `Se elimino solicitud a Sistemas ${request.title}.`,
-        user: appUser.name,
-        userRole: appUser.role,
-        entity: 'solicitudes_sistemas',
-        entityId: request.id,
-        metadata: {
-          cycle: request.cycle,
-          status: request.status,
-          requestedBy: request.requestedByName,
-        },
+  async saveSystemResponse():Promise<void>{
+    const request=this.selectedSystemRequest();
+    if(!request||this.responseBusy||this.operations.unknown())return;
+    if(request.type==='SEGUIMIENTO_ID_MOODLE'&&this.systemResponseAction==='ATENDIDA')return;
+    if(this.systemResponseObservations.trim().length<4){this.responseErrors=['Escribe un motivo de al menos cuatro caracteres.'];return;}
+    this.responseBusy=true;
+    try{
+      const actor=this.requestActorData();
+      await this.systemRequestsRepository.updateRequestStatus(request.id,{
+        status:this.systemResponseAction,systemResponse:this.systemResponseObservations,
+        expectedRevision:this.systemRequestRevision,expectedCycleRevision:this.responseCycleRevision,
+        expectedTeacherRevision:this.responseTeacherRevision,
+        teacherId:this.selectedResolutionTeacher,
+        respondedBy:actor.userId,respondedByName:actor.userName,respondedByRole:actor.userRole
       });
-
-      this.formMessage = 'Solicitud de prueba eliminada correctamente.';
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Error desconocido';
-      this.formMessage = `No se pudo eliminar la solicitud. ${message}`;
-    }
+      this.formMessage='Gestión confirmada por el servidor. Se conserva la historia.';
+      this.responseBusy=false;this.closeSystemResponseModal();
+    }catch(e){this.responseErrors=[e instanceof Error?e.message:'No se recibió confirmación.'];}
+    finally{this.responseBusy=false;}
   }
-
+  async deleteSystemRequest(request:SystemRequest):Promise<void>{
+    if(this.canRespondSystemRequest(request))this.openSystemResponseModal(request,'CANCELADA');
+  }
   private academicSystemRequestNotificationMessage(
     request: SystemRequest,
     status: Exclude<SystemRequestStatus, 'PENDIENTE'>,
@@ -950,113 +784,9 @@ export class RequestsPageComponent {
       .replace(/[^A-Z0-9._-]+/g, '_');
   }
 
-  private async activateTeacherWhenSystemRequestIsAttended(
-    request: SystemRequest,
-    actor: { id: string; name: string; role: string },
-  ): Promise<{ teacher: Teacher; activated: boolean; notificationWarning: string } | null> {
-    if (request.type !== 'DOCENTE_NUEVO' || this.systemResponseAction !== 'ATENDIDA') {
-      return null;
-    }
 
-    const teacher = this.findTeacherForSystemRequest(request);
 
-    if (!teacher) {
-      throw new Error(
-        'No se encontro un docente pendiente vinculado a esta solicitud. Revisa el usuario Moodle desde Docentes antes de marcarla como atendida.',
-      );
-    }
 
-    if (teacher.status === 'INACTIVO') {
-      throw new Error(`El docente ${teacher.fullName} esta inactivo. Reactivalo desde Docentes antes de atender la solicitud.`);
-    }
-
-    if (teacher.status === 'VALIDADO') {
-      return { teacher, activated: false, notificationWarning: '' };
-    }
-
-    await this.teachersRepository.updateStatus(teacher, 'VALIDADO', actor.id);
-
-    this.auditLogRepository.register({
-      module: 'Docentes',
-      action: 'DOCENTE_VALIDADO_DESDE_SOLICITUD',
-      description: `Se valido al docente ${teacher.fullName} desde la solicitud a Sistemas ${request.title}.`,
-      user: actor.name,
-      userRole: actor.role,
-      entity: 'docentes',
-      entityId: teacher.id,
-      metadata: {
-        requestId: request.id,
-        requestedBy: request.requestedByName,
-        moodleUser: teacher.moodleUser,
-      },
-    });
-
-    try {
-      await this.notifyAcademicTeacherValidatedFromSystemRequest(request, teacher, actor);
-      return { teacher, activated: true, notificationWarning: '' };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Error desconocido';
-      return {
-        teacher,
-        activated: true,
-        notificationWarning: ` No se pudo enviar la notificacion de docente validado: ${message}`,
-      };
-    }
-  }
-
-  private findTeacherForSystemRequest(request: SystemRequest): Teacher | null {
-    const moodleUserFromRequest = this.extractMoodleUserFromSystemRequest(request);
-    const normalizedMoodleUser = this.normalizeMoodleUserValue(moodleUserFromRequest);
-    const requestText = this.normalizeSearch(`${request.title} ${request.detail}`);
-    const requestedBy = this.normalizeSearch(request.requestedBy);
-    const teachers = this.teachers()
-      .filter((teacher) => !teacher.deletedAt)
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-
-    if (normalizedMoodleUser) {
-      const directMatches = teachers.filter((teacher) => {
-        return [
-          teacher.id,
-          teacher.moodleUser,
-          teacher.normalizedMoodleUser,
-        ].some((value) => this.normalizeMoodleUserValue(value) === normalizedMoodleUser);
-      });
-      const directMatch = directMatches.find((teacher) => teacher.status === 'PENDIENTE') ?? directMatches[0];
-
-      if (directMatch) {
-        return directMatch;
-      }
-    }
-
-    const pendingTeachers = teachers.filter((teacher) => teacher.status === 'PENDIENTE');
-    const requestedByMatches = pendingTeachers.filter((teacher) => {
-      return this.normalizeSearch(teacher.createdBy) === requestedBy
-        || (teacher.assignedCoordinatorIds ?? []).some((targetId) => this.normalizeSearch(targetId) === requestedBy);
-    });
-
-    return requestedByMatches.find((teacher) => this.teacherMatchesSystemRequestText(teacher, requestText))
-      ?? pendingTeachers.find((teacher) => this.teacherMatchesSystemRequestText(teacher, requestText))
-      ?? null;
-  }
-
-  private extractMoodleUserFromSystemRequest(request: SystemRequest): string {
-    const match = `${request.title} ${request.detail}`.match(/usuario\s+moodle\s+([a-z0-9._-]+)/i);
-
-    return match?.[1]?.replace(/[.,;:]+$/g, '') ?? '';
-  }
-
-  private teacherMatchesSystemRequestText(teacher: Teacher, requestText: string): boolean {
-    return [
-      teacher.id,
-      teacher.fullName,
-      teacher.moodleUser,
-      teacher.normalizedMoodleUser,
-      teacher.email,
-    ].some((value) => {
-      const normalizedValue = this.normalizeSearch(value ?? '');
-      return !!normalizedValue && requestText.includes(normalizedValue);
-    });
-  }
 
   private async notifyAcademicTeacherValidatedFromSystemRequest(
     request: SystemRequest,
@@ -1104,9 +834,6 @@ export class RequestsPageComponent {
       .slice(0, 240);
   }
 
-  private normalizeMoodleUserValue(value?: string): string {
-    return (value ?? '').trim().toLowerCase();
-  }
 
   selectedRequest(): SharedClassRequest | null {
     return this.requests().find((request) => request.id === this.selectedRequestId) ?? null;
@@ -1120,37 +847,20 @@ export class RequestsPageComponent {
     return this.assignments().find((assignment) => assignment.id === request.sourceAssignmentId) ?? null;
   }
 
-  canRespondRequest(request: SharedClassRequest): boolean {
-    const requestType = this.requestTypeFor(request);
-
-    if (requestType !== 'COMPARTIR_CLASE') {
-      return request.status === 'PENDIENTE' && this.canUseRequests() && this.canSeeAllRequests();
-    }
-
-    return request.status === 'PENDIENTE'
-      && this.canUseRequests()
-      && (
-        this.canSeeAllRequests()
-        || this.userHasProgram(request.sourceProgram)
-      );
+  canRespondRequest(request:SharedClassRequest):boolean{
+    if(request.status!=='PENDIENTE'||request.legacyManagement||!this.canUseRequests())return false;
+    if(this.requestTypeFor(request)!=='COMPARTIR_CLASE')return this.canSeeAllRequests();
+    const user=this.session()?.appUser;
+    return !!user&&hasAccess(user,'asignaciones',true)&&(this.canSeeAllRequests()||
+      this.userHasProgram(request.destinationProgram)&&(user.baseRole==='COORDINACION_ACADEMICA'||this.userHasProgram(request.sourceProgram)));
   }
-
-  canCancelRequest(request: SharedClassRequest): boolean {
-    const actorId = this.session()?.appUser?.id ?? this.session()?.authUid;
-
-    return request.status === 'PENDIENTE'
-      && this.canUseRequests()
-      && (
-        this.canSeeAllRequests()
-        || request.requestedBy === actorId
-        || this.userHasProgram(request.destinationProgram)
-      );
+  canCancelRequest(request:SharedClassRequest):boolean{
+    return request.status==='PENDIENTE'&&!request.legacyManagement&&this.canUseRequests()&&this.canSeeAllRequests();
   }
-
-  canRespondSystemRequest(request: SystemRequest): boolean {
-    return this.systemRequestsReady() && this.canUseRequests() && this.canSeeAllRequests() && !['ATENDIDA', 'RECHAZADA'].includes(request.status);
+  canRespondSystemRequest(request:SystemRequest):boolean{
+    if(request.type==='SEGUIMIENTO_ID_MOODLE'&&!canAttendMoodleIdFollowUp(this.session()?.appUser))return false;
+    return this.systemRequestsReady()&&this.canUseRequests()&&this.canSeeAllRequests()&&['PENDIENTE','EN_PROCESO'].includes(request.status);
   }
-
   canDeleteSystemRequest(): boolean {
     return this.systemRequestsReady() && this.canUseRequests() && this.canSeeAllRequests();
   }
@@ -1168,14 +878,16 @@ export class RequestsPageComponent {
       REABRIR_CAPTURA: 'Reabrir captura',
       ALTA_GRUPO: 'Alta de grupo',
       CAMBIAR_ID_ASIGNATURA: 'Cambiar ID de asignatura',
+      SEGUIMIENTO_ID_MOODLE: 'Seguimiento de ID Moodle',
       DOCENTE_NUEVO: 'Nuevo docente',
+      ASIGNACION_ESPECIAL: 'Asignación especial',
     };
 
     return labels[type];
   }
 
   quickSystemRequestTypes(): SystemRequest['type'][] {
-    return ['REABRIR_CAPTURA', 'ALTA_GRUPO', 'CAMBIAR_ID_ASIGNATURA', 'DOCENTE_NUEVO'];
+    return ['REABRIR_CAPTURA', 'ALTA_GRUPO', 'CAMBIAR_ID_ASIGNATURA', 'DOCENTE_NUEVO', 'ASIGNACION_ESPECIAL','SEGUIMIENTO_ID_MOODLE'];
   }
 
   systemRequestStatusLabel(status: SystemRequestStatus): string {
@@ -1183,6 +895,7 @@ export class RequestsPageComponent {
       PENDIENTE: 'Pendiente',
       EN_PROCESO: 'En proceso',
       ATENDIDA: 'Atendida',
+      CANCELADA: 'Cancelada',
       RECHAZADA: 'Rechazada',
     };
 
@@ -1193,204 +906,17 @@ export class RequestsPageComponent {
     return status.toLowerCase().replace('_', '-');
   }
 
-  private async acceptRequest(request: SharedClassRequest): Promise<void> {
-    if (this.requestTypeFor(request) !== 'COMPARTIR_CLASE') {
-      await this.acceptOperationalRequest(request);
-      return;
-    }
-
-    const actor = this.requestActorData();
-    const source = this.sourceAssignmentFor(request);
-    const destinationGroup = this.groups().find((group) => group.fullGroup === request.destinationGroup);
-
-    if (!source || !destinationGroup) {
-      this.responseErrors = ['No se encontro la asignacion origen o el grupo destino.'];
-      return;
-    }
-
-    const sharedGroups = Array.from(new Set([
-      ...(source.sharedGroups ?? []),
-      request.destinationGroup,
-    ].map((group) => group.trim().toUpperCase()).filter(Boolean)));
-    const sharedPrograms = Array.from(new Set([
-      ...(source.sharedPrograms ?? []),
-      request.destinationProgram,
-    ].map((program) => program.trim().toUpperCase()).filter(Boolean)));
-    const destinationAssignmentId = await this.assignmentsRepository.upsertAssignment({
-      id: source.id,
-      cycle: source.cycle,
-      program: source.program,
-      group: source.group,
-      subjectId: source.subjectId,
-      subjectName: source.subjectName,
-      moodleId: source.moodleId,
-      teacherMoodleUser: source.teacherMoodleUser,
-      teacherName: source.teacherName,
-      status: 'EN_CAPTURA',
-      observations: source.observations,
-      shared: sharedGroups.length > 0,
-      sourceAssignmentId: '',
-      sharedGroups,
-      sharedPrograms,
-      special: source.special,
-      studentEnrollments: source.studentEnrollments,
-      ...this.assignmentActorData(),
-    });
-
-    this.sharedRequestsRepository.acceptRequest(
-      request.id,
-      destinationAssignmentId,
-      this.responseObservations,
-      actor,
-    );
-    this.auditLogRepository.register({
-      module: 'Solicitudes',
-      action: 'SOLICITUD_ACEPTADA',
-      description: `Se acepto compartir ${request.subjectId} con ${request.destinationGroup}.`,
-      user: actor.userName,
-      userRole: actor.userRole,
-      entity: 'solicitudes_compartidas',
-      entityId: request.id,
-      metadata: {
-        cycle: request.cycle,
-        sourceAssignmentId: request.sourceAssignmentId,
-        destinationAssignmentId,
-        sourceGroup: request.sourceGroup,
-        destinationGroup: request.destinationGroup,
-        moodleId: source.moodleId,
-      },
-    });
-
-    this.formMessage = 'Solicitud aceptada y asignacion destino vinculada.';
-    this.closeResponseModal();
+  private async acceptRequest(request:SharedClassRequest):Promise<void>{
+    if(this.requestTypeFor(request)!=='COMPARTIR_CLASE'){await this.acceptOperationalRequest(request);return;}
+    if(!this.responseSource)throw Error('La asignación origen no está disponible.');
+    await this.assignmentsRepository.linkGroup(this.responseSource,request.destinationGroup,this.responseObservations,{id:request.id,revision:this.requestRevision});
   }
-
-  private async acceptOperationalRequest(request: SharedClassRequest): Promise<void> {
-    const actor = this.requestActorData();
-    const requestType = this.requestTypeFor(request);
-    let createdEntityId = '';
-    let description = `Se acepto la solicitud ${this.requestTypeLabel(requestType)}.`;
-
-    if (requestType === 'REABRIR_CAPTURA') {
-      const cycle = this.cycles().find((item) => item.code === (request.targetCycle || request.cycle));
-
-      if (!cycle) {
-        this.responseErrors = ['No se encontro el ciclo solicitado.'];
-        return;
-      }
-
-      try {
-        await this.cyclesRepository.reopenCapture(cycle.id, this.responseObservations.trim());
-      } catch (error) {
-        this.responseErrors = [error instanceof Error ? error.message : 'No se pudo confirmar la reapertura.'];
-        return;
-      }
-      createdEntityId = cycle.id;
-      description = `Se acepto reabrir captura del ciclo ${cycle.code}.`;
-    }
-
-    if (requestType === 'ALTA_GRUPO') {
-      const fullGroup = request.groupFullGroup ?? '';
-
-      if (!fullGroup || !request.requestedProgram) {
-        this.responseErrors = ['La solicitud no tiene datos suficientes del grupo.'];
-        return;
-      }
-
-      this.groupsRepository.upsertGroup({
-        fullGroup,
-        cycleCode: request.targetCycle || request.cycle,
-        programAbbreviation: request.requestedProgram,
-        groupCode: request.groupCode ?? '',
-        section: request.groupSection ?? '',
-        programName: request.groupProgramName || this.programName(request.requestedProgram),
-        modality: this.asGroupModality(request.groupModality),
-        shift: this.asGroupShift(request.groupShift),
-        academicArea: request.groupAcademicArea ?? '',
-        status: 'Activo',
-      });
-      createdEntityId = this.groupsRepository.createGroupId(fullGroup);
-      description = `Se acepto alta del grupo ${fullGroup}.`;
-    }
-
-    if (requestType === 'ASIGNACION_ESPECIAL') {
-      if (!request.requestedProgram || !request.specialSubjectId || !request.specialMoodleId) {
-        this.responseErrors = ['La solicitud no tiene datos suficientes de la asignacion especial.'];
-        return;
-      }
-
-      createdEntityId = await this.assignmentsRepository.upsertAssignment({
-        id: null,
-        cycle: request.targetCycle || request.cycle,
-        program: request.requestedProgram,
-        group: '',
-        subjectId: request.specialSubjectId,
-        subjectName: request.specialSubjectName ?? '',
-        moodleId: request.specialMoodleId,
-        teacherMoodleUser: request.specialTeacherMoodleUser ?? 'temporalmente_sin_docente',
-        teacherName: request.specialTeacherName || 'TEMPORALMENTE SIN DOCENTE',
-        status: 'EN_CAPTURA',
-        observations: `Asignacion especial aprobada desde solicitud ${request.id}.`,
-        shared: false,
-        sourceAssignmentId: '',
-        special: true,
-        studentEnrollments: request.specialStudentEnrollments ?? '',
-        ...this.assignmentActorData(),
-      });
-      description = `Se acepto asignacion especial ${request.specialSubjectId} para ${request.requestedProgram}.`;
-    }
-
-    this.sharedRequestsRepository.acceptRequest(
-      request.id,
-      requestType === 'ASIGNACION_ESPECIAL' ? createdEntityId : '',
-      this.responseObservations,
-      actor,
-      createdEntityId,
-    );
-    this.auditLogRepository.register({
-      module: 'Solicitudes',
-      action: 'SOLICITUD_ACEPTADA',
-      description,
-      user: actor.userName,
-      userRole: actor.userRole,
-      entity: 'solicitudes_compartidas',
-      entityId: request.id,
-      metadata: {
-        requestType,
-        cycle: request.targetCycle || request.cycle,
-        program: request.requestedProgram ?? '',
-        createdEntityId,
-      },
-    });
-
-    this.formMessage = 'Solicitud aceptada y accion aplicada por Sistemas.';
-    this.closeResponseModal();
+  private async acceptOperationalRequest(request:SharedClassRequest):Promise<void>{
+    await this.sharedRequestsRepository.acceptRequest(request.id,'',this.responseObservations,this.requestActorData(),'',this.requestRevision,this.responseCycleRevision);
   }
-
-  private rejectRequest(request: SharedClassRequest): void {
-    const actor = this.requestActorData();
-
-    this.sharedRequestsRepository.rejectRequest(request.id, this.responseObservations, actor);
-    this.auditLogRepository.register({
-      module: 'Solicitudes',
-      action: 'SOLICITUD_RECHAZADA',
-      description: `Se rechazo la solicitud para compartir ${request.subjectId} con ${request.destinationGroup}.`,
-      user: actor.userName,
-      userRole: actor.userRole,
-      entity: 'solicitudes_compartidas',
-      entityId: request.id,
-      metadata: {
-        cycle: request.cycle,
-        sourceAssignmentId: request.sourceAssignmentId,
-        destinationGroup: request.destinationGroup,
-        responseObservations: this.responseObservations.trim(),
-      },
-    });
-
-    this.formMessage = 'Solicitud rechazada.';
-    this.closeResponseModal();
+  private async rejectRequest(request:SharedClassRequest):Promise<void>{
+    await this.sharedRequestsRepository.rejectRequest(request.id,this.responseObservations,this.requestActorData(),this.requestRevision);
   }
-
   private validateRequestForm(): string[] {
     const errors: string[] = [];
     const activeCycle = this.activeCycle();

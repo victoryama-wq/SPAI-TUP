@@ -1,0 +1,335 @@
+{
+  "at": "2026-11-17T18:51:16.091Z",
+  "mode": "after",
+  "version": "r04-csv-responsables-f08f5001b882",
+  "authorizedBy": "Lizett Mendez",
+  "executor": "Codex",
+  "technicalPrincipal": "victor.yama@tecplayacar.edu.mx",
+  "command": {
+    "name": "projects/spai-6ef68/locations/us-central1/functions/c05CatalogOperation",
+    "state": "ACTIVE",
+    "updateTime": "2026-11-17T18:44:52.295025279Z",
+    "revision": "c05catalogoperation-00002-suz",
+    "build": "projects/498841496215/locations/us-central1/builds/b8a75a1b-92af-48e2-bb75-6f1514094121",
+    "source": {
+      "storageSource": {
+        "bucket": "gcf-v2-sources-498841496215-us-central1",
+        "object": "c05CatalogOperation/function-source.zip",
+        "generation": "1794941047337591"
+      }
+    },
+    "uri": "https://c05catalogoperation-x5w4mtuuja-uc.a.run.app",
+    "serviceAccount": "498841496215-compute@developer.gserviceaccount.com",
+    "configurationHash": "2e3d9787ff085a84960311e24cf6a30c06f31e6476b8428247c9fbfaf9cdd088"
+  },
+  "functions": [
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/auditAssignmentAlertsConfiguration",
+      "updateTime": "2026-11-14T16:27:36.517779059Z",
+      "revision": "auditassignmentalertsconfiguration-00001-tih",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/auditAssignmentCreated",
+      "updateTime": "2026-11-14T16:27:34.761650489Z",
+      "revision": "auditassignmentcreated-00001-naj",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/auditAssignmentDeleted",
+      "updateTime": "2026-11-14T16:27:37.723115663Z",
+      "revision": "auditassignmentdeleted-00001-muj",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/auditAssignmentUpdated",
+      "updateTime": "2026-11-14T16:27:37.112894960Z",
+      "revision": "auditassignmentupdated-00001-yut",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/c05CatalogOperation",
+      "updateTime": "2026-11-17T18:44:52.295025279Z",
+      "revision": "c05catalogoperation-00002-suz",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/c05ReconcileEffect",
+      "updateTime": "2026-11-14T16:27:26.610044468Z",
+      "revision": "c05reconcileeffect-00001-qen",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/c05RetirementOperator",
+      "updateTime": "2026-11-14T16:27:24.636405687Z",
+      "revision": "c05retirementoperator-00001-xix",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/cycleCommand",
+      "updateTime": "2026-11-14T16:27:25.071558926Z",
+      "revision": "cyclecommand-00001-xig",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/cycleContext",
+      "updateTime": "2026-11-14T16:27:28.224921037Z",
+      "revision": "cyclecontext-00001-naw",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/deliverR03Notification",
+      "updateTime": "2026-11-14T16:27:36.487259026Z",
+      "revision": "deliverr03notification-00001-rip",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/deliverSecurityNotification",
+      "updateTime": "2026-11-14T16:27:38.361288643Z",
+      "revision": "deliversecuritynotification-00001-moj",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r03Command",
+      "updateTime": "2026-11-14T16:27:25.422563436Z",
+      "revision": "r03command-00001-lab",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r03Result",
+      "updateTime": "2026-11-14T16:27:26.494633878Z",
+      "revision": "r03result-00001-vec",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r03Withdraw",
+      "updateTime": "2026-11-14T16:27:28.584493406Z",
+      "revision": "r03withdraw-00001-qeh",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04AssignmentExpiration",
+      "updateTime": "2026-11-14T16:33:55.238164360Z",
+      "revision": "r04assignmentexpiration-00001-jef",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04AuditRetention",
+      "updateTime": "2026-11-14T17:45:12.666879293Z",
+      "revision": "r04auditretention-00002-zah",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04Command",
+      "updateTime": "2026-11-14T19:45:06.960748469Z",
+      "revision": "r04command-00003-bek",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04CycleCopyDelete",
+      "updateTime": "2026-11-14T16:27:25.849236718Z",
+      "revision": "r04cyclecopydelete-00001-ped",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04ExportCheck",
+      "updateTime": "2026-11-14T16:27:24.585401631Z",
+      "revision": "r04exportcheck-00001-yac",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04RecoveryAccess",
+      "updateTime": "2026-11-14T16:27:25.683754371Z",
+      "revision": "r04recoveryaccess-00001-zev",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04RecoveryDetail",
+      "updateTime": "2026-11-14T16:27:26.586928848Z",
+      "revision": "r04recoverydetail-00001-toj",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04RecoveryList",
+      "updateTime": "2026-11-14T16:27:25.623272977Z",
+      "revision": "r04recoverylist-00001-xul",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04Requests",
+      "updateTime": "2026-11-14T16:27:26.137450225Z",
+      "revision": "r04requests-00001-qan",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04RestorationVerifier",
+      "updateTime": "2026-11-14T16:27:26.766813824Z",
+      "revision": "r04restorationverifier-00001-keb",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/r04Result",
+      "updateTime": "2026-11-14T16:27:25.247655173Z",
+      "revision": "r04result-00001-gon",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/rat04RetiredCycleQuery",
+      "updateTime": "2026-11-14T16:27:26.244238566Z",
+      "revision": "rat04retiredcyclequery-00001-nit",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/securityCommand",
+      "updateTime": "2026-11-14T16:27:26.763132440Z",
+      "revision": "securitycommand-00001-yif",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/securityDirectory",
+      "updateTime": "2026-11-14T16:27:27.162647703Z",
+      "revision": "securitydirectory-00001-mim",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/sendEmailForNotification",
+      "updateTime": "2026-11-14T16:27:25.880380849Z",
+      "revision": "sendemailfornotification-00019-ziy",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/syncUserProfileByEmail",
+      "updateTime": "2026-11-14T16:27:26.119484519Z",
+      "revision": "syncuserprofilebyemail-00005-mix",
+      "state": "ACTIVE"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/functions/userDeletionCommand",
+      "updateTime": "2026-11-14T16:27:26.315099200Z",
+      "revision": "userdeletioncommand-00001-juv",
+      "state": "ACTIVE"
+    }
+  ],
+  "hosting": "sites/spai-6ef68/versions/f53ca519c5c39ce2",
+  "hostingStatus": "FINALIZED",
+  "hostingReleaseTime": "2026-11-17T18:51:03.338Z",
+  "rules": "projects/spai-6ef68/rulesets/c53dc7a0-8142-4bbc-a83b-2ab1bd6b817d",
+  "rulesSha256": "ee328729fbcc78d550baab81ca449f31bdaf1e2555bdfa0d41f8f97910cd1ae8",
+  "control": {
+    "sha256": "5bc7a59ad91d57e367e56de71834a5fdaf5dba479daa7f0138e5dcff24a205cf",
+    "policySha256": "c7975cd4754c93dcb5d2907d5c7d60e637ce3417404564b1ac9c1071cdd33dde",
+    "flags": {
+      "assignments": true,
+      "assignmentExpiration": true,
+      "verifier": true,
+      "cycles": true,
+      "copyDeletion": true,
+      "auditRetention": true
+    },
+    "effectReconciliation": false
+  },
+  "scheduler": [
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/jobs/firebase-schedule-r04AssignmentExpiration-us-central1",
+      "state": "ENABLED",
+      "schedule": "every 5 minutes",
+      "timeZone": "UTC",
+      "configurationHash": "82fdc97bbd9510b22900aef77eb5de7ec47c0329f34167c1d26db94399758c3d"
+    },
+    {
+      "name": "projects/spai-6ef68/locations/us-central1/jobs/firebase-schedule-r04AuditRetention-us-central1",
+      "state": "ENABLED",
+      "schedule": "* * * * *",
+      "timeZone": "UTC",
+      "configurationHash": "56f604ac939dac52305ea7517770eb48e97670cf79d011a6b89c14979cb2b19a"
+    }
+  ],
+  "iamHash": "a7832182956435bbd62fcc4031617d887ff69bb5e4105e8e07b9f61207747485",
+  "sourceManifestSha256": "7d456d55fa376d2f6a748ba7ab666d2aa4c17d3fd6a10db0ace9d6637c143dcf",
+  "firestoreWrites": 0,
+  "commandInvocations": 0,
+  "port4225Accessed": false,
+  "humanAcceptance": false,
+  "deployedSources": [
+    {
+      "path": "functions/cycles/catalog-operations.js",
+      "sha256": "85d5de06b2cee9758d8daf75f94c1bd068bd6c7f76c7762e5e2ed25213b96f02"
+    },
+    {
+      "path": "functions/cycles/teacher-csv.js",
+      "sha256": "ed95946ff6b8013eaee3cb33338c4f29a4cf9485e55e245d8c2f361ed65a2586"
+    }
+  ],
+  "sourceGenerationVerified": "1794941047337591",
+  "onlyFunctionChanged": "c05CatalogOperation",
+  "servedAssets": [
+    {
+      "path": "chunk-2RH4YBKB.js",
+      "sha256": "adf2d9ff6461720ed4c2f14434d2fb3d3452ef1287bd735fb0bbc8434e4e42f5"
+    },
+    {
+      "path": "chunk-33AOCYUJ.js",
+      "sha256": "fe3d4280787ac2de088b7c84aede87240a7300f9335fbf6286257b0ae5691428"
+    },
+    {
+      "path": "chunk-6BCQEGRO.js",
+      "sha256": "e1c8b476aca237e601bb847f1d26f2beccfade2ecdbe7f586052fde3d0b792b1"
+    },
+    {
+      "path": "chunk-AM5BMIC3.js",
+      "sha256": "6cc4cb8b45c0916487e5088ddd98709b504f4776d770575c0ef4b1c12f589127"
+    },
+    {
+      "path": "chunk-C6YTHSTH.js",
+      "sha256": "0d298e0fcb25f386e72a9484210f46fa5b462288838ebbe2ffec8ebdd5be9fa0"
+    },
+    {
+      "path": "chunk-DLX5JMFK.js",
+      "sha256": "d9057ffb5d323a3827d50608587dd35ded761de5cc5b3cbd714740f16639171c"
+    },
+    {
+      "path": "chunk-F4P4WVFX.js",
+      "sha256": "c3917075544e39d5e36af9da30273c67b2270ae7d1c1c01e31589e1cdcb01f65"
+    },
+    {
+      "path": "chunk-KWT42AJV.js",
+      "sha256": "0d956eaf9de7ebaa493b3899ef68235a14bf285c78f4ba01ba95f4670af59df4"
+    },
+    {
+      "path": "chunk-MGMPUQQ2.js",
+      "sha256": "4a0818b6ddcb4569b5065756cb9a16c0f10a6a71fce42f2e264666cc2c435ff3"
+    },
+    {
+      "path": "chunk-ODCJXEWI.js",
+      "sha256": "089dd847ab153ae526141e84d3c883c2b613d5db8c3cacf7068f3f109dd8f896"
+    },
+    {
+      "path": "chunk-PHW6CIDA.js",
+      "sha256": "4a6cb6a73f5fa5ad0f8910e7879a4636650e403754f94177ce485f0878c509d9"
+    },
+    {
+      "path": "chunk-WIL7UKPV.js",
+      "sha256": "2aee4232057d73bf4887b3f657bf04bb391907817f268e8fff116b06ea49fba9"
+    },
+    {
+      "path": "chunk-XN4OYB7A.js",
+      "sha256": "8b406dec323f6769ebdbf3360773a25410293b10dfa07d0f0c7baa92b2d9c187"
+    },
+    {
+      "path": "index.html",
+      "sha256": "4caaef3d6930c337444f4987f7f6eb1b09791f585993708280b36252dfe08dbb"
+    },
+    {
+      "path": "main-76OHZREX.js",
+      "sha256": "d3fd2e5edcfaa60568e91d14c41c794d9157aec004f45368b84a73399d4ed363"
+    }
+  ],
+  "main": "main-76OHZREX.js",
+  "teacherAsset": "chunk-F4P4WVFX.js",
+  "publishedComponents": [
+    "functions:c05CatalogOperation",
+    "firestore:rules",
+    "hosting:spai-6ef68/live"
+  ],
+  "newHumanAcceptance": false
+}

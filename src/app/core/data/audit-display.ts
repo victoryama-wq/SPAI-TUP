@@ -42,6 +42,19 @@ export function auditPresentation<T extends Record<string, unknown>>(entry: T, e
   const linked = initial.length === 1 ? initial[0] : null;
   const identity = own.user ? own : linked ? auditIdentity(linked) : own;
   const metadata = { ...(entry['metadata'] as Record<string, unknown> | undefined) };
+  if (entry['action'] === 'r04.delete.request' || entry['action'] === 'r04.delete.resolve') {
+    const verification = entry['verification'] && typeof entry['verification'] === 'object'
+      ? entry['verification'] as Record<string, unknown> : null;
+    const moodleId = entry['moodleId'] || verification?.['verifiedMoodleId'];
+    if (typeof moodleId === 'string') metadata['ID Moodle'] = moodleId;
+    if (typeof entry['reason'] === 'string') metadata['Motivo'] = entry['reason'];
+    if (verification) {
+      const labels: Record<string, string> = { NO_EXISTE_MOODLE: 'Verificado: no existe en Moodle', ELIMINACION_CONFIRMADA: 'Eliminación confirmada por el responsable', PENDIENTE_VERIFICACION_RETIRO: 'Pendiente de verificación o retiro', BAJA_SPAI_CONSERVAR_HISTORICO: 'Baja sólo en SPAI; histórico y Moodle conservados' };
+      if (typeof verification['result'] === 'string') metadata['Resultado de verificación'] = labels[verification['result']] || verification['result'];
+      if (typeof verification['actorName'] === 'string') metadata['Verificado por'] = verification['actorName'];
+      if (typeof verification['at'] === 'string') metadata['Fecha de verificación'] = verification['at'];
+    }
+  }
   if (!own.user && identity.user) metadata['Identidad acreditada por'] = 'Registro de inicio de la misma operación';
   if (entry['action'] === 'BAJA_AUTH_COMPLETADA') {
     if (operation) metadata['Operación relacionada'] = operation;
@@ -51,6 +64,16 @@ export function auditPresentation<T extends Record<string, unknown>>(entry: T, e
     if (executor) metadata['Ejecutor técnico'] = executor['kind'] === 'SERVER' ? 'Proceso de servidor'
       : `Reintento administrativo: ${executor['name'] || executor['id']}`;
     if (entry['authResult'] === 'CONFIRMED_ABSENT') metadata['Authentication'] = 'Ausencia de la cuenta confirmada';
+  }
+  if (entry['source'] === 'SERVIDOR' && entry['action'] === 'moodle.confirm') {
+    const changes = Array.isArray(entry['changes']) ? entry['changes'] : [];
+    const assignment = changes.find(change => change?.collection === 'asignaciones' && change?.id === entry['entityId'])?.after;
+    const id = assignment?.moodleId || entry['entityId'];
+    const excludedFields = assignment?.moodleConfirmation?.excludedFields;
+    const partial = Array.isArray(excludedFields) && excludedFields.includes('moodleId');
+    return { ...entry, ...identity, metadata, module: 'Moodle',
+      description: (partial ? 'Otros cambios confirmados en SPAI; esta operación no atendió el ID Moodle' : 'Declaración de actualización registrada en SPAI')
+        + (typeof id === 'string' && id ? ' · ' + id : '') + '.' };
   }
   return { ...entry, ...identity, metadata,
     description: entry['description'] || (linked ? 'Baja en Authentication completada. Consulta la operación relacionada; este evento histórico no conserva el nombre del destinatario.' : '') };

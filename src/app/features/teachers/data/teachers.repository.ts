@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { doc, getDocFromServer, orderBy, runTransaction } from 'firebase/firestore';
 import { FirestoreRepository } from '../../../core/data/firestore.repository';
 import { FIREBASE_DB } from '../../../core/firebase/firebase.tokens';
+import { C05CatalogService,c05Candidate } from '../../../core/data/c05-catalog.service';
 
 export type TeacherStatus = 'PENDIENTE' | 'VALIDADO' | 'INACTIVO';
 export type TeacherOrigin = 'MANUAL' | 'CSV';
@@ -32,6 +33,8 @@ export interface Teacher {
   createdByPrograms: string[];
   assignedCoordinatorIds?: string[];
   assignedCoordinatorNames?: string[];
+  assignedIntakeIds?: string[];
+  assignedIntakeNames?: string[];
   validatedBy: string;
   validatedAt: string;
   inactivatedBy: string;
@@ -44,6 +47,9 @@ export interface Teacher {
 }
 
 export interface UpsertTeacherPayload {
+  csvOperationId?: string;
+  csvExpectedUpdatedAt?: string | null;
+  csvResponsibleIds?: string[];
   teacherCode?: string;
   fullName: string;
   moodleUser: string;
@@ -78,6 +84,7 @@ const TEACHER_MOODLE_BASE_NUMBER = 1813;
 
 @Injectable({ providedIn: 'root' })
 export class TeachersRepository extends FirestoreRepository<Teacher> {
+  private readonly c05=inject(C05CatalogService);
   readonly teachers = this.items;
   readonly teachersReadError = this.readError;
 
@@ -105,8 +112,19 @@ export class TeachersRepository extends FirestoreRepository<Teacher> {
     return normalizedMoodleUser;
   }
 
-  importTeachers(teachers: UpsertTeacherPayload[]): Promise<string[]> {
-    return Promise.all(teachers.map((teacher) => this.upsertTeacher(teacher)));
+  async importTeachers(teachers: UpsertTeacherPayload[], confirmed?: (id:string)=>void): Promise<string[]> {
+    if(!c05Candidate())return Promise.all(teachers.map((teacher) => this.upsertTeacher(teacher)));
+    const ids:string[]=[];
+    for(const row of teachers){
+      const id=this.normalizeMoodleUser(row.moodleUser);
+      if(!row.csvOperationId||row.csvExpectedUpdatedAt===undefined||!row.importId)throw Error('Vuelve a revisar el CSV antes de guardar.');
+      const result=await this.c05.importTeacherCsv({id,operationId:row.csvOperationId,importId:row.importId,actorId:row.createdBy,
+        expectedUpdatedAt:row.csvExpectedUpdatedAt,responsibleIds:row.csvResponsibleIds??[],values:{
+          teacherCode:row.teacherCode||('DOC-'+id),fullName:row.fullName,email:row.email??'',status:row.status,
+          paymentType:row.paymentType??'',category:row.category??'',phone:row.phone??'',location:row.location??'',notes:row.notes??''}});
+      ids.push(result.id);confirmed?.(result.id);
+    }
+    return ids;
   }
 
   updateStatus(teacher: Teacher, status: TeacherStatus, actorId: string): Promise<void> {
@@ -126,6 +144,7 @@ export class TeachersRepository extends FirestoreRepository<Teacher> {
     teacher: Teacher,
     actor?: Pick<UpsertTeacherPayload, 'createdBy' | 'createdByName'>,
   ): Promise<DeleteTeacherResult> {
+    if(c05Candidate())return this.c05.execute('delete','docentes',[teacher]);
     const teacherId = this.normalizeMoodleUser(teacher.id || teacher.moodleUser || teacher.normalizedMoodleUser);
     const teacherRef = doc(this.firestore, this.collectionPath, teacherId);
     const configRef = doc(this.firestore, TEACHERS_CONFIG_COLLECTION, TEACHERS_CONFIG_DOCUMENT);
@@ -196,23 +215,24 @@ export class TeachersRepository extends FirestoreRepository<Teacher> {
   updateCoordinatorAssignments(
     teacher: Teacher,
     coordinators: Array<{ id: string; name: string; programs: string[] }>,
+    details?: Pick<UpsertTeacherPayload, 'teacherCode' | 'fullName' | 'paymentType' | 'category' | 'phone' | 'location' | 'notes'>,
   ): Promise<void> {
+    if(c05Candidate())return this.c05.execute('teacher.assignCoordinators','docentes',[teacher],{
+      coordinatorIds:coordinators.map(c=>c.id),
+      ...(details?{details:{teacherCode:details.teacherCode?.trim()||teacher.teacherCode,fullName:this.normalizeFullName(details.fullName),
+        normalizedName:this.normalizeSearchText(details.fullName),paymentType:details.paymentType??'',category:details.category??'',
+        phone:details.phone?.trim()??'',location:details.location??'',notes:details.notes?.trim()??''}}:{}),
+    }).then(()=>undefined);
     const assignedCoordinatorIds = Array.from(new Set(
       coordinators.map((coordinator) => coordinator.id).filter(Boolean),
     ));
     const assignedCoordinatorNames = Array.from(new Set(
       coordinators.map((coordinator) => coordinator.name.trim()).filter(Boolean),
     )).sort((a, b) => a.localeCompare(b, 'es'));
-    const assignedPrograms = Array.from(new Set(
-      coordinators.flatMap((coordinator) => coordinator.programs)
-        .map((program) => program.trim().toUpperCase())
-        .filter(Boolean),
-    )).sort((a, b) => a.localeCompare(b, 'es'));
-
+    // E2-C16: reassignment changes current links, never provenance.
     return this.updateDocument(teacher.id, {
       assignedCoordinatorIds,
       assignedCoordinatorNames,
-      createdByPrograms: assignedPrograms,
       updatedAt: new Date().toISOString(),
     });
   }

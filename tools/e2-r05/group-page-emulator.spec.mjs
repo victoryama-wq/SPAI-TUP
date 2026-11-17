@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdir,mkdtemp} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {withFirestoreLab} from '../e2-r04/c05-plan/firestore-lab.mjs';
+const root=resolve(import.meta.dirname,'../..');
+const admin=createRequire(resolve(root,'../SPAI-TUP-R04-RAT04-03-INTEGRACION/functions/package.json'))('firebase-admin');
+const {createGroupPage}=createRequire(import.meta.url)('../../functions/r05/group-page.js');
+const parent=resolve(root,'.local/r05-group-page-lab');await mkdir(parent,{recursive:true});const folder=await mkdtemp(join(parent,'run-'));let app;
+try{await withFirestoreLab(folder,async lab=>{
+ assert.notEqual(lab.ports.origin,4225);assert.notEqual(lab.ports.target,4225);process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:'+lab.ports.origin;
+ app=admin.initializeApp({projectId:'demo-spai-r04-c05-plan-source'},'r05-group-page-'+Date.now());const db=app.firestore();
+ const programs=Array.from({length:35},(_,i)=>`P${String(i).padStart(2,'0')}`);
+ await db.doc('usuarios/systems').set({authUid:'systems',status:'Activo',permissionSchemaVersion:2,baseRole:'ADMIN_GENERAL',name:'Sistemas ficticio'});
+ await db.doc('usuarios/operator').set({authUid:'operator',status:'Activo',permissionSchemaVersion:2,baseRole:'ADMIN_OPERATIVO',delegationId:'grant',name:'Operador ficticio'});
+ await db.doc('delegaciones/grant').set({id:'grant',userId:'operator',status:'ACTIVE',permissions:{grupos:'VIEW'},scope:{programs,cycles:['*']}});
+ await db.doc('usuarios/denied').set({authUid:'denied',status:'Activo',permissionSchemaVersion:2,baseRole:'CUSTOM',permissions:{grupos:'NONE'},scope:{programs:['*']}});
+ for(const [i,program] of programs.entries())await db.doc(`grupos/g${String(i).padStart(2,'0')}`).set({fullGroup:`27-1 ${program} 11 01`,programAbbreviation:program,cycleCode:'27-1',status:i%2?'Inactivo':'Activo'});
+ await db.doc('grupos/no-autorizado').set({fullGroup:'27-1 ZZZ 11 01',programAbbreviation:'ZZZ',cycleCode:'27-1',status:'Activo'});
+ const page=createGroupPage(db,{documentId:()=>admin.firestore.FieldPath.documentId()});
+ await assert.rejects(page({uid:'denied'},{}),e=>e.code==='permission-denied');
+ let cursor=null,found=[];do{const result=await page({uid:'operator'},{size:7,...(cursor?{cursor}:{})});assert.equal(result.total,35);found.push(...result.rows.map(row=>row.id));cursor=result.next;}while(cursor);
+ assert.equal(found.length,35);assert.equal(new Set(found).size,35);assert(!found.includes('no-autorizado'));
+ let first=await page({uid:'operator'},{size:3,status:'Activo',cycle:'27-1'});assert.equal(first.total,18);assert(first.next);
+ await assert.rejects(page({uid:'operator'},{size:3,status:'Inactivo',cycle:'27-1',cursor:first.next}),e=>e.code==='invalid-argument');
+ const exact=await page({uid:'operator'},{size:10,program:'P03',prefix:'27-1 P03'});assert.equal(exact.total,1);assert.equal(exact.rows[0].id,'g03');
+ await assert.rejects(page({uid:'operator'},{program:'ZZZ'}),e=>e.code==='permission-denied');
+ await db.doc('grupos/incompleto').set({programAbbreviation:'P00',cycleCode:'27-1',status:'Activo'});
+ await assert.rejects(page({uid:'operator'},{}),e=>e.code==='failed-precondition');
+ await db.doc('delegaciones/grant').update({status:'REVOKED'});await assert.rejects(page({uid:'operator'},{}),e=>e.code==='permission-denied');
+ console.log('group-page-emulator: PASS (ámbitos particionados, cursores, filtros, conteos y revocación)');
+},{realRules:true});}finally{if(app)await app.delete();delete process.env.FIRESTORE_EMULATOR_HOST;}

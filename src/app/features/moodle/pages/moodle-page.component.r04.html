@@ -1,0 +1,1173 @@
+@if(!batchResultOpen()){
+  <spai-r03-operation-notice queryKey="asignaciones" [refreshQuery]="refreshR03Query" />
+}
+<section class="moodle-shell">
+  <spai-confirmation-toast [message]="formMessageType === 'success' ? formMessage : ''" [eventKey]="formMessageRevision()" />
+  @if (formMessage && formMessageType === 'error') {
+    <div class="feedback" [class.has-errors]="formMessageType === 'error'">
+      {{ formMessage }}
+    </div>
+  }
+
+  @if (csvMessage) {
+    <div class="feedback" [class.has-errors]="csvMessageType === 'error'">
+      {{ csvMessage }}
+    </div>
+  }
+
+  @if (!canManageMoodle()) {
+    <aside class="permission-alert">
+      <strong>Consulta Moodle</strong>
+      <span>Las acciones operativas requieren su capacidad delegada específica.</span>
+    </aside>
+  }
+
+  <section class="moodle-overview" aria-label="Resumen de operación Moodle">
+    <article class="moodle-overview-hero">
+      <div class="moodle-overview-actions">
+        <div class="moodle-cycle-chip" aria-label="Ciclo activo">
+          <span>Ciclo activo</span>
+          <strong>{{ activeCycleCode() }}</strong>
+          <i aria-hidden="true"></i>
+          <span class="cycle-close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M17 3v4M4 9h16M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"></path></svg>
+            Cierre de captura <b>{{ activeCycleCloseLabel() }}</b>
+          </span>
+        </div>
+        <nav class="moodle-section-tabs" aria-label="Secciones Moodle">
+          <button type="button" [class.active]="activeTab() === 'catalogos'" (click)="selectMoodleTab('catalogos')">Catálogos Moodle</button>
+          <button type="button" [class.active]="activeTab() === 'lotes'" (click)="selectMoodleTab('lotes')">Lotes Moodle</button>
+        </nav>
+      </div>
+      <span>Operación Moodle</span>
+      <h2>Panel Moodle</h2>
+      <p>Configura categorías, plantillas y lotes para crear cursos.</p>
+    </article>
+
+    <div class="moodle-overview-metrics">
+      <article>
+        <span class="overview-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11l2 2h4.5A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-11Z"></path></svg>
+        </span>
+        <div><strong>{{ categoriesReady() ? categories().length : '—' }}</strong><span>Categorías</span></div>
+      </article>
+      <article>
+        <span class="overview-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"></path><path d="M14 3v5h5M8 13h8M8 17h6"></path></svg>
+        </span>
+        <div><strong>{{ templatesReady() ? activeTemplatesCount() : '—' }}</strong><span>Plantillas</span></div>
+      </article>
+      <article>
+        <span class="overview-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M3 8h18v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8Z"></path><path d="M7 8V4h10v4M8 13h8M10 17h4"></path></svg>
+        </span>
+        <div><strong>{{ canExportBatch() ? selectedMoodleAssignmentCount() : '—' }}</strong><span>Lotes listos</span></div>
+      </article>
+      <article>
+        <span class="overview-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+        </span>
+        <div><strong>{{ assignmentsReady() ? pendingBatchCount() : '—' }}</strong><span>Pendientes</span></div>
+      </article>
+    </div>
+  </section>
+
+  @if (activeTab() === 'catalogos') {
+    <div class="catalog-panels">
+    <section class="workspace-panel category-side-panel">
+      <div class="panel-toolbar">
+        <div>
+          <span>Catalogo Moodle</span>
+          <h3>Categorias</h3>
+          <p>Relaciona la categoria Moodle con el programa correspondiente.</p>
+        </div>
+
+        <div class="toolbar-actions category-actions">
+          @if (canManageCategories()) { <label class="secondary-action moodle-csv-action moodle-upload-action" title="Cargar archivo CSV" aria-label="Cargar archivo CSV">
+            <svg class="csv-upload-icon" viewBox="0 0 48 48" aria-hidden="true">
+              <path class="document" d="M7 4h23l10 10v27H7z"></path>
+              <path class="fold" d="M30 4v10h10"></path>
+              <text x="19" y="27" text-anchor="middle">CSV</text>
+              <path class="upload-arrow" d="M34 45V35h-5l9-9 9 9h-5v10z"></path>
+            </svg>
+            <span class="icon-action-label">Cargar archivo</span>
+            <input type="file" accept=".csv,text/csv" (change)="importCategoriesCsv($event)" />
+          </label> }
+          <button class="secondary-action button-action moodle-csv-action moodle-template-action" type="button" title="Descargar plantilla CSV" (click)="downloadCategoriesTemplate()">
+            <svg class="csv-download-icon" viewBox="0 0 48 48" aria-hidden="true">
+              <path class="document" d="M7 4h23l10 10v27H7z"></path>
+              <path class="fold" d="M30 4v10h10"></path>
+              <text x="19" y="27" text-anchor="middle">CSV</text>
+              <path class="download-arrow" d="M34 23v10h-5l9 9 9-9h-5V23z"></path>
+            </svg>
+            <span class="icon-action-label">Plantilla</span>
+          </button>
+          @if (canManageCategories()) { <button class="primary-action moodle-new-category-action" type="button" (click)="openCategoryModal()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            <span>Categoria</span>
+          </button> }
+        </div>
+      </div>
+
+      @if (!categoriesReady()) {
+        <div class="feedback" role="status" data-testid="categories-read-state"><strong>{{ categoriesReadMessage() }}</strong>
+          @if (categoriesReadState() === 'error') { <button type="button" (click)="retryCategories()">Reintentar consulta</button> }
+        </div>
+      }
+
+      <div class="table-wrap">
+        <table>
+          <colgroup>
+            <col class="category-number-column" />
+            <col class="category-program-column" />
+            <col class="category-actions-column" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th title="Categoria Moodle">Cat. Moodle</th>
+              <th>Programa</th>
+              <th title="Acciones">Acc.</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (category of paginatedCategories(); track category.id) {
+              <tr>
+                <td data-label="Categoria Moodle"><strong>{{ category.categoryNumber }}</strong></td>
+                <td data-label="Programa">{{ categoryProgramDisplay(category) }}</td>
+                <td data-label="Acciones">
+                  <div class="row-actions">
+                    @if (canManageCategories()) { <button type="button" aria-label="Editar categoria" title="Editar categoria" (click)="openCategoryModal(category)">
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0 0-3L17.5 5.5a2.1 2.1 0 0 0-3 0L4 16v4Z"></path>
+                        <path d="M13.5 6.5l4 4"></path>
+                      </svg>
+                    </button> }
+                    @if (canManageCategories()) { <button type="button" class="danger-action" aria-label="Eliminar categoria" title="Eliminar categoria" (click)="deleteCategory(category)">
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M4 7h16"></path>
+                        <path d="M10 11v6"></path>
+                        <path d="M14 11v6"></path>
+                        <path d="M6 7l1 14h10l1-14"></path>
+                        <path d="M9 7V4h6v3"></path>
+                      </svg>
+                    </button> }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="3">
+                  <div class="empty-state">
+                    <strong>{{ categoriesReady() ? 'Sin categorías en tu ámbito' : categoriesReadMessage() }}</strong>
+                    <span>{{ canManageCategories() ? 'Carga un CSV o agrega una categoria Moodle manualmente.' : 'Solo se muestran datos confirmados dentro de tu ámbito.' }}</span>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (visibleCategories().length > 0) {
+        <div class="catalog-pagination" aria-label="Paginacion de categorias Moodle">
+          <span class="catalog-pagination-summary">
+            Mostrando {{ categoryPaginationStart() }}-{{ categoryPaginationEnd() }} de {{ visibleCategories().length }}
+          </span>
+
+          <div class="catalog-pagination-controls">
+            <label>
+              <span>Por pagina</span>
+              <select [value]="categoryPageSize" (change)="selectCategoryPageSize($event)">
+                @for (option of categoryPageSizeOptions; track option) {
+                  <option [value]="option">{{ option }}</option>
+                }
+              </select>
+            </label>
+            <button
+              type="button"
+              class="pagination-icon-action"
+              aria-label="Pagina anterior"
+              title="Anterior"
+              [disabled]="currentCategorySafePage() === 1"
+              (click)="goToPreviousCategoryPage()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m15 18-6-6 6-6"></path>
+              </svg>
+            </button>
+            <span>{{ currentCategorySafePage() }} / {{ totalCategoryPages() }}</span>
+            <button
+              type="button"
+              class="pagination-icon-action"
+              aria-label="Pagina siguiente"
+              title="Siguiente"
+              [disabled]="currentCategorySafePage() === totalCategoryPages()"
+              (click)="goToNextCategoryPage()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m9 18 6-6-6-6"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      }
+    </section>
+
+    <section class="workspace-panel template-side-panel">
+      <div class="panel-toolbar template-panel-toolbar">
+        <div class="template-heading-copy">
+          <span>Base Moodle</span>
+          <h3>Plantillas de curso</h3>
+          <p>Define el nombre corto Moodle y el tipo de plantilla que se usara para replicar cursos.</p>
+        </div>
+
+        <div class="template-header-tools">
+          <div class="moodle-template-context">
+            <div class="moodle-cycle-chip" aria-label="Ciclo activo">
+              <span>Ciclo activo</span>
+              <strong>{{ activeCycleCode() }}</strong>
+              <i aria-hidden="true"></i>
+              <span class="cycle-close">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M17 3v4M4 9h16M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"></path></svg>
+                Cierre de captura <b>{{ activeCycleCloseLabel() }}</b>
+              </span>
+            </div>
+            <nav class="moodle-section-tabs" aria-label="Secciones Moodle">
+              <button type="button" [class.active]="activeTab() === 'catalogos'" (click)="selectMoodleTab('catalogos')">Catálogos Moodle</button>
+              <button type="button" [class.active]="activeTab() === 'lotes'" (click)="selectMoodleTab('lotes')">Lotes Moodle</button>
+            </nav>
+          </div>
+
+          <div class="template-search-row">
+            <label>
+              <span>Buscar plantilla</span>
+              <div class="template-search-control">
+                <input
+                  type="search"
+                  [ngModel]="templateSearch()"
+                  (ngModelChange)="updateTemplateSearch($event)"
+                  placeholder="Nombre corto, tipo o programa"
+                  autocomplete="off"
+                />
+                @if (templateSearch()) {
+                  <button type="button" aria-label="Limpiar busqueda" title="Limpiar busqueda" (click)="clearTemplateSearch()">
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M18 6 6 18"></path>
+                      <path d="m6 6 12 12"></path>
+                    </svg>
+                  </button>
+                }
+              </div>
+            </label>
+          </div>
+
+          <div class="toolbar-actions template-actions-under-search">
+            <details #templateTypePicker class="template-type-picker">
+              <summary aria-label="Filtrar plantillas por tipo">
+                <span>Tipo</span>
+                <strong class="template-type-pill" [ngClass]="templateTypeClass(resolvedTemplateType())">
+                  {{ resolvedTemplateType() }}
+                </strong>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5"></path></svg>
+              </summary>
+              <div class="template-type-picker-options">
+                @for (tab of templateTypeTabs(); track tab.label) {
+                  <button
+                    type="button"
+                    class="template-type-pill"
+                    [class.active]="resolvedTemplateType() === tab.label"
+                    [ngClass]="templateTypeClass(tab.label)"
+                    (click)="selectTemplateTypeFromPicker(tab.label, templateTypePicker)"
+                  >
+                    <span>{{ tab.label }}</span>
+                    <strong>{{ tab.count }}</strong>
+                  </button>
+                }
+              </div>
+            </details>
+            @if (canManageTemplates()) { <label class="secondary-action">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
+              <span>Cargar CSV</span>
+              <input type="file" accept=".csv,text/csv" (change)="importTemplatesCsv($event)" />
+            </label> }
+            <button class="secondary-action button-action" type="button" (click)="downloadTemplatesTemplate()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m0 0 5-5m-5 5-5-5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
+              <span>Plantilla CSV</span>
+            </button>
+            @if (canManageTemplates()) { <button class="primary-action" type="button" (click)="openTemplateModal()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+              <span>Plantilla</span>
+            </button> }
+          </div>
+      </div>
+      </div>
+
+      @if (!templatesReady()) {
+        <div class="feedback" role="status" data-testid="templates-read-state"><strong>{{ templatesReadMessage() }}</strong>
+          @if (templatesReadState() === 'error') { <button type="button" (click)="retryTemplates()">Reintentar consulta</button> }
+        </div>
+      }
+
+      @if (templateCsvPreview.length) {
+        <section class="csv-preview-panel" aria-label="Vista previa de plantillas CSV">
+          <div class="csv-preview-heading">
+            <div>
+              <span>Vista previa CSV</span>
+              <strong>{{ templateCsvPreview.length }} plantilla(s) detectada(s)</strong>
+            </div>
+
+            <div class="csv-preview-actions">
+              <button class="secondary-action button-action" type="button" (click)="cancelTemplateCsvPreview()">Cancelar</button>
+              <button class="primary-action" type="button" (click)="confirmTemplateCsvImport()">Confirmar carga</button>
+            </div>
+          </div>
+
+          <div class="csv-preview-table">
+            <table>
+              <thead>
+                <tr>
+                  <th class="csv-row-column">Fila</th>
+                  <th class="csv-template-column">Nombre corto Moodle</th>
+                  <th class="csv-type-column">Tipo</th>
+                  <th class="csv-program-column">Programa</th>
+                  <th class="csv-status-column">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of templateCsvPreviewSample(); track row.rowNumber) {
+                  <tr>
+                    <td class="csv-row-column">{{ row.rowNumber }}</td>
+                    <td class="csv-template-column"><strong>{{ row.templateCourse }}</strong></td>
+                    <td class="csv-type-column">
+                      <span class="template-type-pill" [ngClass]="templateTypeClass(row.modality)">
+                        {{ templateTypeLabel(row.modality) }}
+                      </span>
+                    </td>
+                    <td class="csv-program-column">{{ isProgramTemplate(row.modality) ? (row.programCode || 'Pendiente') : 'No aplica' }}</td>
+                    <td class="csv-status-column">{{ row.status }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          @if (templateCsvPreview.length > 8) {
+            <p class="csv-preview-more">Mostrando 8 de {{ templateCsvPreview.length }} registros. Al confirmar se cargan todos.</p>
+          }
+        </section>
+      }
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nombre corto Moodle</th>
+              <th>Tipo</th>
+              <th>Programa</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (template of paginatedTemplates(); track template.id) {
+              <tr>
+                <td data-label="Nombre corto Moodle">
+                  <strong class="template-course-name">{{ template.templateCourse }}</strong>
+                </td>
+                <td data-label="Tipo">
+                  <span class="template-type-pill" [ngClass]="templateTypeClass(template.modality)">
+                    {{ templateTypeLabel(template.modality) }}
+                  </span>
+                </td>
+                <td data-label="Programa">{{ isProgramTemplate(template.modality) ? (template.programCode || 'Pendiente') : 'No aplica' }}</td>
+                <td data-label="Acciones">
+                  <div class="row-actions">
+                    @if (canManageTemplates()) { <button type="button" aria-label="Editar plantilla" title="Editar plantilla" (click)="openTemplateModal(template)">
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0 0-3L17.5 5.5a2.1 2.1 0 0 0-3 0L4 16v4Z"></path>
+                        <path d="M13.5 6.5l4 4"></path>
+                      </svg>
+                    </button> }
+                    @if (canManageTemplates()) { <button type="button" class="danger-action" aria-label="Eliminar plantilla" title="Eliminar plantilla" (click)="deleteTemplate(template)">
+                      <svg aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M4 7h16"></path>
+                        <path d="M10 11v6"></path>
+                        <path d="M14 11v6"></path>
+                        <path d="M6 7l1 14h10l1-14"></path>
+                        <path d="M9 7V4h6v3"></path>
+                      </svg>
+                    </button> }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4">
+                  <div class="empty-state">
+                    @if (templateSearch() && templatesReady()) {
+                      <strong>Sin coincidencias</strong>
+                      <span>No hay plantillas que coincidan con la busqueda actual.</span>
+                    } @else {
+                      <strong>{{ templatesReady() ? 'Sin plantillas en tu ámbito' : templatesReadMessage() }}</strong>
+                      <span>{{ canManageTemplates() ? 'Carga un CSV o agrega una plantilla manualmente.' : 'Solo se muestran datos confirmados dentro de tu ámbito.' }}</span>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (visibleTemplates().length > 0) {
+        <div class="catalog-pagination template-pagination" aria-label="Paginacion de plantillas Moodle">
+          <span class="catalog-pagination-summary">
+            Mostrando {{ templatePaginationStart() }}-{{ templatePaginationEnd() }} de {{ visibleTemplates().length }}
+          </span>
+
+          <div class="catalog-pagination-controls">
+            <label>
+              <span>Por pagina</span>
+              <select [value]="templatePageSize" (change)="selectTemplatePageSize($event)">
+                @for (option of templatePageSizeOptions; track option) {
+                  <option [value]="option">{{ option }}</option>
+                }
+              </select>
+            </label>
+            <button
+              type="button"
+              class="pagination-icon-action"
+              aria-label="Pagina anterior"
+              title="Anterior"
+              [disabled]="currentTemplateSafePage() === 1"
+              (click)="goToPreviousTemplatePage()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m15 18-6-6 6-6"></path>
+              </svg>
+            </button>
+            <span>{{ currentTemplateSafePage() }} / {{ totalTemplatePages() }}</span>
+            <button
+              type="button"
+              class="pagination-icon-action"
+              aria-label="Pagina siguiente"
+              title="Siguiente"
+              [disabled]="currentTemplateSafePage() === totalTemplatePages()"
+              (click)="goToNextTemplatePage()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m9 18 6-6-6-6"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      }
+    </section>
+    </div>
+  }
+
+  @if (activeTab() === 'lotes') {
+    <div class="lot-layout">
+      <section class="workspace-panel lot-main-panel">
+        <div class="panel-toolbar lot-toolbar">
+          <div>
+            <span>Preparacion por lote</span>
+            <h3>Asignaciones para Moodle</h3>
+            <p>Selecciona asignaciones del ciclo activo, revisa categoria y plantilla, y genera el CSV de carga.</p>
+          </div>
+
+          <div class="toolbar-actions">
+            <button
+              class="secondary-action button-action lot-icon-action"
+              type="button"
+              aria-label="Seleccionar vista"
+              title="Seleccionar vista"
+              (click)="toggleVisibleAssignments()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+            <button
+              class="secondary-action button-action lot-icon-action view-switch-action"
+              type="button"
+              [attr.aria-label]="batchViewToggleLabel()"
+              [attr.title]="batchViewToggleLabel()"
+              (click)="toggleBatchViewMode()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M4 5h16"></path>
+                <path d="M4 12h16"></path>
+                <path d="M4 19h16"></path>
+                <path d="M8 5v14"></path>
+              </svg>
+            </button>
+            <button [disabled]="!canExportBatch()"
+              class="primary-action lot-icon-action"
+              type="button"
+              aria-label="Generar CSV"
+              title="Generar CSV"
+              (click)="exportSelectedCsv()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 3v12"></path>
+                <path d="m7 10 5 5 5-5"></path>
+                <path d="M5 21h14"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        @if (batchViewMode() === 'modalidad') {
+          <div class="batch-mode-tabs" aria-label="Asignaciones Moodle por modalidad">
+            @for (tab of batchModeTabs(); track tab.mode) {
+              <button
+                type="button"
+                [class.active]="activeBatchMode() === tab.mode"
+                [class.tab-escolarizado]="tab.mode === 'Escolarizado'"
+                [class.tab-ejecutivo]="tab.mode === 'Ejecutivo'"
+                [class.tab-virtual]="tab.mode === 'Virtual'"
+                [class.tab-salud]="tab.mode === 'Salud'"
+                [class.tab-posgrados]="tab.mode === 'Posgrados'"
+                [class.tab-especiales]="tab.mode === 'Especiales'"
+                [class.tab-ingles]="tab.mode === 'Inglés'"
+                (click)="selectBatchMode(tab.mode)"
+              >
+                <span>{{ tab.mode }}</span>
+                <strong>{{ tab.count }}</strong>
+              </button>
+            }
+          </div>
+        } @else {
+          <div class="batch-mode-tabs batch-template-tabs" aria-label="Asignaciones Moodle por tipo de plantilla">
+            @for (tab of batchTemplateTypeTabs(); track tab.label) {
+              <button
+                type="button"
+                [class.active]="resolvedBatchTemplateType() === tab.label"
+                [ngClass]="templateTypeClass(tab.label)"
+                (click)="selectBatchTemplateType(tab.label)"
+              >
+                <span>{{ tab.label }}</span>
+                <strong>{{ tab.count }}</strong>
+              </button>
+            } @empty {
+              <button type="button" class="type-empty active" disabled>
+                <span>Sin plantillas</span>
+                <strong>0</strong>
+              </button>
+            }
+          </div>
+        }
+
+        <div class="lot-filters">
+          <label>
+            <span>Busqueda</span>
+            <input
+              type="search"
+              [value]="batchSearch()"
+              (input)="updateBatchSearch($any($event.target).value)"
+              placeholder="ID, materia, docente, programa o grupo"
+            />
+          </label>
+          <label>
+            <span>Estado</span>
+            <select
+              class="status-select batch-status-filter"
+              [ngClass]="batchStatusSelectClass()"
+              [value]="batchStatus()"
+              (change)="updateBatchStatus($any($event.target).value)"
+            >
+              <option value="TODOS">Todos</option>
+              <option value="EN_CAPTURA">En captura</option>
+              <option value="EN_REVISION">En revision</option>
+              <option value="CARGADO_MOODLE">Cargado en Moodle</option>
+            </select>
+            @if (batchStatus() === 'EN_REVISION' && canManageMoodle()) {
+              <button
+                class="primary-action button-action lot-loaded-action"
+                type="button"
+                [disabled]="!canConfirmBatch() || !pendingCsvBatches().length"
+                (click)="openBatchResult()"
+                title="Revisar y confirmar las asignaciones del CSV generado"
+              >
+                Lote cargado
+              </button>
+            }
+          </label>
+        </div>
+
+        <div class="selection-summary">
+          <strong>{{ canExportBatch() ? selectedMoodleAssignmentCount() : '—' }}</strong>
+          <span>asignacion(es) seleccionadas para el CSV del ciclo {{ activeCycleCode() }}</span>
+          @if(hasBatchFollowUp()){<button class="secondary-action" type="button" (click)="openBatchResult()">Ver seguimiento del CSV</button>}
+        </div>
+        @if(restorationNotice()){
+          <p class="feedback" role="status">{{restorationNotice()}}
+            @if(restorationReadFailed()){
+              <span> No se pudo actualizar la vista.</span>
+              <button class="secondary-action" type="button" (click)="refreshRestorationResult()">Actualizar vista</button>
+            }
+          </p>
+        }
+        @if(restoration.unknown(); as attempt){
+          <div class="feedback" role="status">
+            <p>{{restoration.message() || 'Hay una declaración pendiente de aclarar.'}} Folio: {{attempt.operationId}}</p>
+            <button class="secondary-action" type="button" [disabled]="restoration.busy()" (click)="recoverRestoredCourse(false)">Consultar recibo</button>
+            <button class="secondary-action" type="button" [disabled]="restoration.busy()" (click)="recoverRestoredCourse(true)">Reintentar mismo intento</button>
+          </div>
+        }
+
+        <div class="table-wrap batch-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Sel.</th>
+                <th>ID Moodle</th>
+                <th>Materia</th>
+                <th>Docente</th>
+                <th>Grupo</th>
+                <th>Categoría</th>
+                <th>Plantilla</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (assignment of moodleAssignments(); track assignment.id) {
+                @let restorationPending = assignment.moodleRetirement?.requiresReconciliation;
+                @let idFollowUp = assignment.moodleIdFollowUp;
+                @let otherChanges = hasPendingMoodleUpdate(assignment);
+                <tr>
+                  <td data-label="Seleccion">
+                    <input
+                      type="checkbox"
+                      [checked]="isAssignmentSelected(assignment.id)"
+                      [disabled]="!canExportBatch() || !!assignment.moodleRetirement?.requiresReconciliation || (assignment.status === 'EN_CAPTURA' && !canConfirmBatch())"
+                      (change)="toggleAssignment(assignment.id)"
+                      aria-label="Seleccionar asignacion Moodle"
+                    />
+                  </td>
+                  <td data-label="ID Moodle"><strong>{{ assignment.moodleId }}</strong></td>
+                  <td data-label="Materia">
+                    <div class="batch-subject-cell">
+                      <span>{{ assignment.subjectName }}</span>
+                      @if (requiresPlan2027SubjectCode(assignment) || restorationPending || idFollowUp || otherChanges || assignment.estadoConciliacionMoodle === 'ACTUALIZACION_MOODLE_REALIZADA') {
+                        <div class="lot-subject-notes">
+                          @if (requiresPlan2027SubjectCode(assignment)) {
+                            <span class="warning-pill plan-warning-pill">Verificar código plan 2027</span>
+                          }
+                          @if (restorationPending || idFollowUp || otherChanges) {
+                            <button type="button" class="warning-pill plan-warning-pill lot-pending-trigger" aria-haspopup="dialog"
+                              (click)="openPendingChanges(assignment)">Cambios pendientes</button>
+                          } @else if (assignment.estadoConciliacionMoodle === 'ACTUALIZACION_MOODLE_REALIZADA') {
+                            <span class="data-pill plan-warning-pill lot-note-complete">Actualización confirmada</span>
+                          }
+                        </div>
+                      }
+                    </div>
+                  </td>
+                  <td data-label="Docente">
+                    <div class="stacked-cell">
+                      <strong>{{ assignment.teacherName }}</strong>
+                      <small>{{ assignment.teacherMoodleUser }}</small>
+                    </div>
+                  </td>
+                  <td data-label="Grupo">
+                    <div class="stacked-cell">
+                      <strong>{{ displayGroup(assignment) }}</strong>
+                      @if (assignment.sharedGroups?.length) {
+                        <small>Comparte con {{ assignment.sharedGroups?.join(', ') }}</small>
+                      }
+                      @if (assignment.studentEnrollments) {
+                        <small>{{ assignment.studentEnrollments }}</small>
+                      }
+                    </div>
+                  </td>
+                  <td data-label="Categoria">
+                    @if (categoryForAssignment(assignment); as category) {
+                      <span class="data-pill">{{ category.categoryNumber }}</span>
+                      <small>{{ category.programCode }}</small>
+                    } @else {
+                      <span class="warning-pill">Pendiente</span>
+                    }
+                  </td>
+                  <td data-label="Plantilla">
+                    @if (automaticTemplateForDisplay(assignment); as automaticTemplate) {
+                      <span class="template-auto-pill">
+                        <strong>{{ automaticTemplate.templateCourse }}</strong>
+                        <small>Automatica</small>
+                      </span>
+                    } @else {
+                      <select
+                        class="inline-select"
+                        [ngModel]="templateForAssignment(assignment)?.id ?? ''"
+                        (ngModelChange)="updateTemplateSelection(assignment.id, $event)"
+                      >
+                        <option value="">Seleccionar</option>
+                        @for (template of activeTemplates(); track template.id) {
+                          <option [value]="template.id">{{ template.templateCourse }}</option>
+                        }
+                      </select>
+                    }
+                  </td>
+                  <td data-label="Estado">
+                    <div class="lot-state">
+                    @if (restorationPending || assignment.status === 'CARGADO_MOODLE' || assignment.status === 'VALIDADO') {
+                      <span class="status-badge lot-loaded-status">Cargado</span>
+                    } @else {
+                      <select
+                        class="inline-select status-select"
+                        [disabled]="!canConfirmBatch()"
+                        [ngClass]="statusSelectClass(assignment.status)"
+                        [value]="assignment.status"
+                        (change)="updateAssignmentStatus(assignment, $any($event.target).value); $any($event.target).value = assignment.status"
+                        aria-label="Estado de la asignación en Moodle"
+                      >
+                        <option value="EN_CAPTURA" disabled>En captura</option>
+                        <option value="EN_REVISION" [disabled]="assignment.status !== 'EN_CAPTURA'">En revisión</option>
+                        <option value="CARGADO_MOODLE" [disabled]="assignment.status !== 'EN_REVISION'">Cargado</option>
+                      </select>
+                    }
+                      @if (restorationPending && canReconcileRestoration()) {
+                        <button class="secondary-action lot-state-action" type="button" [disabled]="restorationFlowBusy() || !!restoration.unknown()"
+                          (click)="openRestoredCourse(assignment)">Conciliar tras restaurar</button>
+                      } @else if (!restorationPending && otherChanges) {
+                        <button class="secondary-action lot-state-action" type="button" [disabled]="!canConfirmBatch()"
+                          [title]="idFollowUp?.kind === 'ACTUALIZACION' ? 'Confirma otros cambios sin atender el ID Moodle' : 'Confirmar actualización en Moodle'"
+                          (click)="openReconciliation(assignment)">Confirmar actualización</button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="8">
+                    <div class="empty-state">
+                      <strong>{{ assignmentsReady() ? 'Sin asignaciones en tu ámbito para este ciclo' : assignmentsReadMessage() }}</strong>
+                      <span>Cuando existan asignaciones del ciclo activo en esta vista apareceran aqui.</span>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="moodle-follow-panel" aria-label="Seguimiento de lotes cargados">
+        <section class="follow-card">
+          <span>Seguimiento</span>
+          <h3>Lotes cargados</h3>
+          <p>{{ loadedMoodleAssignments().length }} asignacion(es) con estado Cargado en Moodle.</p>
+        </section>
+
+        <div class="enrollment-export-actions" aria-label="Opciones de matriculacion CSV">
+          <button [disabled]="!canExportBatch()"
+            class="secondary-action button-action enrollment-action"
+            type="button"
+            title="Matriculacion por grupo de todas las asignaciones vigentes cargadas en Moodle"
+            aria-label="Generar CSV de matriculacion por grupo de todas las asignaciones"
+            (click)="exportGroupEnrollmentCsv()"
+          >
+            <span>Grupos: todos</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+          </button>
+          <button
+            class="secondary-action button-action enrollment-action selected-group-enrollment-action"
+            type="button"
+            title="Matriculacion por grupo solo de las asignaciones seleccionadas y cargadas en Moodle"
+            aria-label="Generar CSV de matriculacion por grupo de las asignaciones seleccionadas"
+            [disabled]="!canExportBatch() || (!selectedMoodleAssignmentCount())"
+            (click)="exportSelectedGroupEnrollmentCsv()"
+          >
+            <span>Grupos: selecci&oacute;n</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="m16 11 2 2 4-4"></path>
+            </svg>
+          </button>
+          <button [disabled]="!canExportBatch()"
+            class="secondary-action button-action enrollment-action"
+            type="button"
+            title="Matriculacion individual de todas las asignaciones vigentes cargadas en Moodle"
+            aria-label="Generar CSV de matriculacion individual completo"
+            (click)="exportStudentEnrollmentCsv('all')"
+          >
+            <span>Individual</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M20 21v-2a4 4 0 0 0-4-4h-4a4 4 0 0 0-4 4v2"></path>
+              <circle cx="14" cy="7" r="4"></circle>
+              <path d="M3 11h4"></path>
+              <path d="M5 9v4"></path>
+            </svg>
+          </button>
+          <button [disabled]="!canExportBatch()"
+            class="secondary-action button-action enrollment-action recent-enrollment-action"
+            type="button"
+            title="Matriculacion individual solo de cambios de las ultimas 24 horas"
+            aria-label="Generar CSV de matriculacion individual con cambios de las ultimas 24 horas"
+            (click)="exportStudentEnrollmentCsv('recent')"
+          >
+            <span>Individual 24 h</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3 2"></path>
+            </svg>
+          </button>
+        </div>
+
+        @if (batchViewMode() === 'modalidad') {
+          <section class="follow-card">
+            <span>Por modalidad</span>
+            <div class="mode-summary-list">
+              @for (item of batchModeSummary(); track item.mode) {
+                <div class="mode-summary-row">
+                  <strong>{{ item.count }}</strong>
+                  <span>{{ item.mode }}</span>
+                </div>
+              }
+            </div>
+          </section>
+        } @else {
+          <section class="follow-card">
+            <span>Por tipo de plantilla</span>
+            <div class="mode-summary-list">
+              @for (item of batchTemplateTypeSummary(); track item.label) {
+                <div class="mode-summary-row">
+                  <strong>{{ item.count }}</strong>
+                  <span>{{ item.label }}</span>
+                </div>
+              } @empty {
+                <div class="mode-summary-row">
+                  <strong>0</strong>
+                  <span>Sin plantillas</span>
+                </div>
+              }
+            </div>
+          </section>
+        }
+
+        <section class="follow-card">
+          <span>Vista actual</span>
+          <strong class="follow-total">{{ moodleAssignments().length }}</strong>
+          <p>asignaciones visibles con los filtros aplicados.</p>
+        </section>
+      </aside>
+    </div>
+  }
+</section>
+
+@if (activeModal) {
+  <div class="modal-backdrop" role="presentation">
+    <section class="modal-card" role="dialog" aria-modal="true">
+      <button class="close-action" type="button" aria-label="Cerrar" (click)="closeModal()">
+        <span aria-hidden="true">x</span>
+      </button>
+
+      @if (activeModal === 'categoria') {
+        <span>Catalogo Moodle</span>
+        <h3>{{ editingCategoryId ? 'Editar categoria' : 'Nueva categoria' }}</h3>
+
+        <div class="form-grid">
+          <label>
+            <span>Categoria Moodle *</span>
+            <input [(ngModel)]="categoryForm.categoryNumber" placeholder="Ej. 123" />
+          </label>
+          <label class="program-picker-field">
+            <span>Programa *</span>
+            <div class="program-picker" [class.open]="categoryProgramPickerOpen">
+              <input
+                [ngModel]="categoryProgramSearch"
+                (ngModelChange)="updateCategoryProgramSearch($event)"
+                (focus)="categoryProgramPickerOpen = true"
+                (blur)="closeCategoryProgramPickerSoon()"
+                placeholder="Escribe o selecciona programa"
+                autocomplete="off"
+              />
+              <button type="button" aria-label="Ver programas" (mousedown)="$event.preventDefault()" (click)="toggleCategoryProgramPicker()">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="m6 9 6 6 6-6"></path>
+                </svg>
+              </button>
+            </div>
+
+            @if (categoryProgramPickerOpen) {
+              <div class="program-options">
+                @for (program of filteredCategoryProgramOptions(); track program.code) {
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="selectCategoryProgram(program)">
+                    <strong>{{ program.code }}</strong>
+                    <span>{{ program.name }}</span>
+                  </button>
+                } @empty {
+                  <div class="program-empty">Sin coincidencias en nomenclaturas activas.</div>
+                }
+              </div>
+            }
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="secondary-action button-action" (click)="closeModal()">Cancelar</button>
+          @if (canManageCategories()) { <button type="button" class="primary-action" (click)="saveCategory()">Guardar categoria</button> }
+        </div>
+      }
+
+      @if (activeModal === 'plantilla') {
+        <span>Base Moodle</span>
+        <h3>{{ editingTemplateId ? 'Editar plantilla' : 'Nueva plantilla' }}</h3>
+
+        <div class="form-grid">
+          <label class="wide-field">
+            <span>Nombre corto Moodle *</span>
+            <input [(ngModel)]="templateForm.templateCourse" placeholder="Ej. plantilla_generica_licenciatura" />
+          </label>
+          <label>
+            <span>Tipo *</span>
+            <select [ngModel]="templateForm.modality" (ngModelChange)="updateTemplateType($event)">
+              <option value="Axiologica-Transversales">Axiologica-Transversales</option>
+              <option value="Axiologica-Generica">Axiologica-Generica</option>
+              <option value="Demo">Demo</option>
+              <option value="Transversal">Transversal</option>
+              <option value="Generica">Generica</option>
+              <option value="Propedeutico">Propedeutico</option>
+              <option value="Fusionadas de Maestria">Fusionadas de Maestria</option>
+              <option value="Profesionalizantes Compartidas">Profesionalizantes Compartidas</option>
+              <option value="Por programa">Por programa</option>
+            </select>
+          </label>
+          @if (isProgramTemplate(templateForm.modality)) {
+            <label class="program-picker-field">
+              <span>Programa *</span>
+              <div class="program-picker" [class.open]="templateProgramPickerOpen">
+                <input
+                  [ngModel]="templateProgramSearch"
+                  (ngModelChange)="updateTemplateProgramSearch($event)"
+                  (focus)="templateProgramPickerOpen = true"
+                  (blur)="closeTemplateProgramPickerSoon()"
+                  placeholder="Escribe o selecciona programa"
+                  autocomplete="off"
+                />
+                <button type="button" aria-label="Ver programas" (mousedown)="$event.preventDefault()" (click)="toggleTemplateProgramPicker()">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="m6 9 6 6 6-6"></path>
+                  </svg>
+                </button>
+              </div>
+
+              @if (templateProgramPickerOpen) {
+                <div class="program-options">
+                  @for (program of filteredTemplateProgramOptions(); track program.code) {
+                    <button type="button" (mousedown)="$event.preventDefault()" (click)="selectTemplateProgram(program)">
+                      <strong>{{ program.code }}</strong>
+                      <span>{{ program.name }}</span>
+                    </button>
+                  } @empty {
+                    <div class="program-empty">Sin coincidencias en nomenclaturas activas.</div>
+                  }
+                </div>
+              }
+            </label>
+          }
+          <label [class.wide-field]="isProgramTemplate(templateForm.modality)">
+            <span>Estado</span>
+            <select [(ngModel)]="templateForm.status">
+              <option value="Activo">Activo</option>
+              <option value="Inactivo">Inactivo</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="secondary-action button-action" (click)="closeModal()">Cancelar</button>
+          @if (canManageTemplates()) { <button type="button" class="primary-action" (click)="saveTemplate()">Guardar plantilla</button> }
+        </div>
+      }
+    </section>
+  </div>
+}
+@if(batchResultOpen()){
+  <dialog #batchResultDialog class="r04-restoration-modal batch-result-dialog" aria-labelledby="batch-result-title" (cancel)="closeBatchResult($event)">
+    <header class="modal-header">
+      <div><span class="r04-restoration-eyebrow">Moodle · seguimiento del lote</span><h3 id="batch-result-title">{{selectedCsv() ? 'Asignaciones pendientes del CSV' : 'Seguimiento de operaciones'}}</h3></div>
+      <button class="close-action" type="button" aria-label="Cerrar resultado del lote" (click)="closeBatchResult()">×</button>
+    </header>
+    <div class="r04-restoration-body">
+      <p>Seguimiento de los CSV generados en esta pestaña. La carga en Moodle se realiza con el procedimiento habitual.</p>
+      @if(csvBatches.storageWarning()){<p class="feedback error" role="alert">{{csvBatches.storageWarning()}}</p>}
+      @if(!assignmentsReady()){<p role="status">{{assignmentsReadMessage()}} No se confirmarán cargas sin verificar los datos vigentes.</p>}
+      @if(pendingCsvBatches().length){
+        <label class="csv-batch-selector"><span>CSV pendiente de carga</span>
+          <select [ngModel]="selectedCsvId()" (ngModelChange)="selectedCsvId.set($event)" [disabled]="csvConfirming() || batch.busy()">
+            @for(csv of pendingCsvBatches();track csv.id){<option [value]="csv.id">{{csv.fileName}}</option>}
+          </select>
+        </label>
+      }
+      @if(selectedCsv();as csv){
+        <p class="csv-batch-file"><strong>{{csv.fileName}}</strong><br>Generado {{csv.generatedAt | date:'dd/MM/yyyy HH:mm'}} · Ciclo {{csv.cycle}}</p>
+        <p role="status">{{csv.rows.length}} asignación(es) pendientes de las {{csv.members.length}} incluidas en este CSV. Las bajas y las ya cargadas no aparecen como pendientes.</p>
+        <p>Confirma «Lote cargado» sólo después de cargar este archivo en Moodle. Se actualizarán únicamente las asignaciones pendientes de este CSV.</p>
+        @for(row of csv.rows;track row.assignment.id){
+          <article class="batch-result-item">
+            <h4>{{row.assignment.subjectName}}</h4>
+            <dl>
+              <div><dt>Ciclo</dt><dd>{{row.assignment.cycle}}</dd></div>
+              <div><dt>Programa</dt><dd>{{row.assignment.program}}</dd></div>
+              <div><dt>Grupo</dt><dd>{{row.assignment.group}}</dd></div>
+              <div><dt>Docente</dt><dd>{{row.assignment.teacherName}}</dd></div>
+              <div><dt>ID Moodle</dt><dd>{{row.assignment.moodleId}}</dd></div>
+              <div><dt>Categoría del CSV</dt><dd>{{row.member.category}}</dd></div>
+              <div><dt>Plantilla del CSV</dt><dd>{{row.member.template}}</dd></div>
+            </dl>
+            @if(!row.unchanged){<p role="alert">Esta asignación cambió o ya no está disponible para confirmar la carga de este CSV. Revisa sus datos y genera un nuevo archivo cuando esté En revisión.</p>}
+          </article>
+        }
+      }
+      <spai-r03-operation-notice queryKey="asignaciones" [refreshQuery]="refreshR03Query" />
+      @if(batchAttentionItems().length){<h4>Operaciones por revisar</h4><p>Estos intentos conservan su resultado individual; no acreditan que se haya generado o cargado un CSV.</p>}
+      @for(item of batchAttentionItems();track item.command.operationId){
+        <article class="batch-result-item">
+          <h4>{{item.display?.subject || item.label}}</h4>
+          @if(item.display;as data){
+            <dl>
+              <div><dt>Ciclo</dt><dd>{{data.cycle || 'Sin dato'}}</dd></div>
+              <div><dt>Programa</dt><dd>{{data.program || 'Sin dato'}}</dd></div>
+              <div><dt>Grupo</dt><dd>{{data.group || 'Sin dato'}}</dd></div>
+              <div><dt>Docente</dt><dd>{{data.teacher || 'Sin dato'}}</dd></div>
+              <div><dt>ID Moodle</dt><dd>{{data.moodleId || 'Sin dato'}}</dd></div>
+              <div><dt>Categoría Moodle</dt><dd>{{data.category || 'Sin dato'}}</dd></div>
+              <div><dt>Plantilla Moodle</dt><dd>{{data.template || 'Sin dato'}}</dd></div>
+            </dl>
+          }@else{<p>Este intento anterior sólo conserva su referencia y resultado.</p>}
+          <p><strong>{{batch.label(item.state)}}</strong> · {{item.detail}}</p>
+        </article>
+      }
+      @if(batchHasUnattempted()){<p>Continuar envía únicamente las no intentadas. Las confirmadas y rechazadas conservan su resultado.</p>}
+    </div>
+    <footer class="modal-actions">
+      <button class="secondary-action" type="button" (click)="closeBatchResult()">Cerrar</button>
+      @if(selectedCsv() && canManageMoodle()){<button class="primary-action" type="button" [disabled]="!canLoadCsv()" (click)="markReviewedBatchAsLoaded()">Confirmar lote cargado</button>}
+      @if(batchHasUnattempted()){<button class="primary-action" type="button" [disabled]="!batch.canContinue()" (click)="continueUnattemptedBatch()">Continuar no intentadas</button>}
+    </footer>
+  </dialog>
+}
+@if(pendingChanges; as item){
+  <dialog #pendingChangesDialog class="r04-restoration-modal lot-pending-dialog" aria-labelledby="lot-pending-title" (cancel)="closePendingChanges($event)">
+    <header class="modal-header">
+      <h3 id="lot-pending-title">Cambios pendientes</h3>
+      <button class="close-action" type="button" aria-label="Cerrar" autofocus (click)="closePendingChanges()">×</button>
+    </header>
+    <div class="r04-restoration-body">
+      <p class="lot-pending-context"><strong>{{item.subjectName}}</strong><span>ID Moodle: {{item.moodleId}}</span></p>
+      <ul class="lot-pending-list">
+        @for(detail of item.details; track detail.label){
+          <li>
+            <div class="lot-pending-detail-heading">
+              <strong>{{detail.label}}</strong>
+              @if(detail.followUp && canViewIdFollowUp()){
+                <button class="lot-pending-link" type="button" aria-haspopup="dialog"
+                  (click)="openIdFollowUp(detail.followUp)">Ver solicitud</button>
+              }
+            </div>
+            @if(detail.note){<span>{{detail.note}}</span>}
+          </li>
+        }
+      </ul>
+    </div>
+  </dialog>
+}
+@if (selectedIdFollowUp(); as target) {
+  <spai-moodle-id-follow-up-dialog [target]="target" [assignmentLabel]="pendingChanges?.subjectName ?? ''"
+    [stillCurrent]="idFollowUpIsCurrent()" (finished)="finishIdFollowUp($event)" />
+}
+@if(restoredCourse; as item){
+    @let updateLabels = restorationUpdateLabels(item);
+    @let saving = restorationFlowBusy();
+    <dialog #restoredCourseDialog class="r04-restoration-modal" aria-labelledby="r04-reconcile-title" (cancel)="closeRestoredCourse($event)">
+      <div class="modal-header">
+        <div><span class="r04-restoration-eyebrow">Moodle · Recuperación</span><h3 id="r04-reconcile-title">Conciliación tras restaurar</h3></div>
+        <button class="close-action" type="button" aria-label="Cerrar" autofocus [disabled]="saving" (click)="closeRestoredCourse()">×</button>
+      </div>
+      <div class="r04-restoration-body">
+        <div class="r04-restoration-context">
+          <strong>{{item.subjectName}}</strong>
+          <span>ID en SPAI: {{item.moodleId}} · {{item.group}} · Versión {{item.revision ?? 0}}</span>
+        </div>
+        <p>SPAI registra tu declaración; no modifica ni verifica Moodle automáticamente.</p>
+        <label class="r03-reconciliation-field"><span>Identificador o referencia del curso en Moodle</span>
+          <input [(ngModel)]="restoredCourseReference" maxlength="200" [disabled]="saving" />
+        </label>
+        <label class="r04-restoration-check">
+          <input type="checkbox" [(ngModel)]="restoredCourseConfirmed" [disabled]="saving" />
+          Confirmo que el curso indicado está disponible y corresponde a esta asignación.
+        </label>
+        @if (updateLabels.length) {
+          <label class="r04-restoration-check r04-restoration-update">
+            <input type="checkbox" [(ngModel)]="restoredCourseUpdateConfirmed" [disabled]="saving"
+              aria-describedby="r04-update-details" />
+            <span>
+              <strong>Confirmo también la actualización en Moodle</strong>
+              <small id="r04-update-details">{{ updateLabels.join(' · ') }}. Marca esta opción sólo si ya aplicaste estos cambios.</small>
+            </span>
+          </label>
+        }
+        @if (item.moodleIdFollowUp) {
+          <p class="r04-restoration-note">El cambio de ID se atiende en su propia solicitud.</p>
+        }
+        <label class="r03-reconciliation-field">
+          <span id="r04-restoration-reason">Motivo obligatorio</span>
+          <textarea aria-labelledby="r04-restoration-reason" [(ngModel)]="restoredCourseReason" rows="3" maxlength="2000" [disabled]="saving"></textarea>
+          @if (restoredCourseUpdateConfirmed) {
+            <small>{{ restoredCourseUpdateReasonLength() > 1000
+              ? 'Reduce el motivo a un máximo de 1000 caracteres para registrar ambas declaraciones.'
+              : 'El mismo motivo quedará en las dos declaraciones.' }}</small>
+          }
+        </label>
+        @if(restoredCourseError){<p class="feedback has-errors" role="alert">{{restoredCourseError}}</p>}
+      </div>
+      <div class="modal-actions">
+        <button class="secondary-action button-action" type="button" [disabled]="saving" (click)="closeRestoredCourse()">Cancelar</button>
+        <button class="primary-action" type="button" (click)="confirmRestoredCourse()"
+          [disabled]="!canSaveRestoredCourse(item)">
+          @switch (restoredCourseStage()) {
+            @case ('reconciling') { Registrando conciliación… }
+            @case ('updating') { Registrando actualización… }
+            @default { {{ restoredCourseUpdateConfirmed ? 'Registrar conciliación y actualización' : 'Registrar declaración' }} }
+          }
+        </button>
+      </div>
+    </dialog>
+}
+@if (reconciliation; as item) {
+  <dialog #moodleUpdateDialog class="r04-restoration-modal moodle-update-dialog" aria-labelledby="r03-reconcile-title" (cancel)="closeReconciliation($event)">
+    <header class="modal-header">
+      <h3 id="r03-reconcile-title">Confirmar actualización Moodle</h3>
+      <button class="close-action" type="button" aria-label="Cerrar" autofocus [disabled]="reconciliationBusy" (click)="closeReconciliation()">×</button>
+    </header>
+    <div class="r04-restoration-body">
+      <p>{{ item.subjectName }} · {{ item.moodleId }} · Versión {{ item.versionConciliacionMoodle }}</p>
+      @if (item.moodleIdFollowUp?.kind === 'ACTUALIZACION') {
+        <p>
+          @if (item.camposPendientesMoodle?.includes('studentEnrollments')) { <strong>Incluye la matrícula.</strong> }
+          Esta acción no atiende el cambio de ID.
+        </p>
+      } @else {
+        <p>Registrarás que actualizaste Moodle para esta versión.</p>
+      }
+      <p>SPAI registra tu declaración; no verifica Moodle automáticamente.</p>
+      <label class="r03-reconciliation-field">
+        <strong>Observación obligatoria</strong>
+        <textarea [(ngModel)]="reconciliationReason" rows="3" [disabled]="reconciliationBusy"></textarea>
+      </label>
+      @if(reconciliationError){<p class="feedback has-errors" role="alert">{{reconciliationError}}</p>}
+    </div>
+    <footer class="modal-actions">
+      <button class="secondary-action button-action" type="button" [disabled]="reconciliationBusy" (click)="closeReconciliation()">Cancelar</button>
+      <button type="button" class="primary-action" [disabled]="reconciliationBusy || !!operations.unknown()" (click)="confirmReconciliation()">Confirmar declaración</button>
+    </footer>
+  </dialog>
+}

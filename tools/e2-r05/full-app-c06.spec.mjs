@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
+import {createServer as httpServer} from 'node:http';
+import {createServer as netServer} from 'node:net';
+import {mkdir,mkdtemp,readFile} from 'node:fs/promises';
+import {join,resolve,extname,sep} from 'node:path';
+import {chromium,expect as playwrightExpect} from '@playwright/test';
+import {withFirestoreLab} from '../e2-r04/c05-plan/firestore-lab.mjs';
+
+const root=resolve(import.meta.dirname,'../..'),webRoot=resolve(root,'.local/r05-full-app-build/browser');
+const deps=createRequire(resolve(root,'../SPAI-TUP-R04-RAT04-03-INTEGRACION/package.json'));
+const admin=createRequire(resolve(root,'../SPAI-TUP-R04-RAT04-03-INTEGRACION/functions/package.json'))('firebase-admin');
+const {AuthEmulator}=deps('firebase-tools/lib/emulator/auth');
+const require=createRequire(import.meta.url);
+const {createTemplateExportService}=require('../../functions/r05/template-export.js');
+const {createTemplateCatalogService}=require('../../functions/r05/template-catalog.js');
+const {createTemplateOperations}=require('../../functions/r05/template-operations.js');
+const {createTemplateChoices}=require('../../functions/r05/template-declaration.js');
+const {createCategoryOperations}=require('../../functions/r05/category-operations.js');
+const {createProgramOperations}=require('../../functions/r05/program-operations.js');
+const {createNomenclatureBatch}=require('../../functions/r05/nomenclature-batch.js');
+const {createCategoryBatch}=require('../../functions/r05/category-batch.js');
+const {createSubjectBatch}=require('../../functions/r05/subject-batch.js');
+const {createGroupBatch}=require('../../functions/r05/group-batch.js');
+const {createTeacherBatch}=require('../../functions/r05/teacher-batch.js');
+const {createGroupPage}=require('../../functions/r05/group-page.js');
+const {createSubjectPage}=require('../../functions/r05/subject-page.js');
+const {createCatalogPage}=require('../../functions/r05/catalog-page.js');
+const {createTeacherPage}=require('../../functions/r05/teacher-page.js');
+const {createAuditPage}=require('../../functions/r05/audit-page.js');
+const {createR03Service}=require('../../functions/r03/service.js');
+const {createR04Service}=require('../../functions/r04/service.js');
+const {createCycleService}=require('../../functions/cycles/service.js');
+const project='demo-spai-r04-c05-plan-source',uid='demo-sistemas',email='demo.sistemas@tecplayacar.edu.mx';
+const parent=resolve(root,'.local/r05-full-app-evidence');await mkdir(parent,{recursive:true});const folder=await mkdtemp(join(parent,'run-'));
+const expect=playwrightExpect.configure({timeout:30000});let app,auth,browser,web,functionsServer;
+const listen=server=>new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',()=>ok(server.address().port));});
+const close=server=>new Promise(ok=>server?server.close(ok):ok());
+const forbidden=port=>assert(port!==4225,'La prueba nunca debe usar 4225.');
+try {await withFirestoreLab(folder,async lab=>{
+ forbidden(lab.ports.origin);forbidden(lab.ports.target);
+ const temp=netServer(),authPort=await listen(temp);forbidden(authPort);await close(temp);
+ auth=new AuthEmulator({host:'127.0.0.1',port:authPort,projectId:project,singleProjectMode:'Error'});await auth.start();
+ process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:'+lab.ports.origin;process.env.FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:'+authPort;
+ app=admin.initializeApp({projectId:project},'r05-full-app-'+Date.now());const db=app.firestore();
+ await app.auth().createUser({uid,email,password:'Demo-only-2026!',emailVerified:true,displayName:'Sistemas ficticio'});
+ const at='2026-10-01T12:00:00.000Z';
+ await db.doc('usuarios/'+uid).set({authUid:uid,email,name:'Sistemas ficticio',role:'Sistemas',status:'Activo',permissionSchemaVersion:2,baseRole:'ADMIN_GENERAL',createdAt:at,updatedAt:at});
+ await db.doc('r04_control/release-policy').set({schemaVersion:1,state:'READY',protectedCatalogs:true});
+ await db.doc('ciclos/cycle').set({code:'27-1',label:'Ciclo ficticio',status:'Captura',revision:1,createdAt:at,updatedAt:at});
+ await db.doc('grupos/group').set({fullGroup:'27-1 ADM 11 01',cycleCode:'27-1',programAbbreviation:'ADM',status:'Activo',groupCode:'11',section:'01',modality:'Escolarizado',createdAt:at,updatedAt:at});
+ await db.doc('programas/ADM').set({code:'ADM',name:'Programa ficticio',programType:'Licenciatura',academicArea:'Campus TUP',status:'Activo',createdAt:at,updatedAt:at});
+ await db.doc('programas/MAH').set({code:'MAH',name:'Maestría ficticia Salud',programType:'Maestría',academicArea:'Salud',modality:'Escolarizada',coordinator:'',status:'Activo',createdAt:at,updatedAt:at});
+ await db.doc('nomenclaturas_programas/adm').set({abbreviation:'ADM',programCode:'ADM',programName:'Programa ficticio',planName:'Plan ficticio',planCode:'27',notes:'',status:'ACTIVA',createdAt:at,updatedAt:at});
+ await db.doc('nomenclaturas_programas/smh').set({abbreviation:'SMH',programCode:'MAH',programName:'Maestría ficticia Salud',planName:'Plan Salud',planCode:'27',notes:'Salud',status:'ACTIVA',createdAt:at,updatedAt:at});
+ await db.doc('grupos/health').set({fullGroup:'27-1 SMH 11 01',cycleCode:'27-1',programAbbreviation:'SMH',status:'Activo',groupCode:'11',section:'01',modality:'Escolarizado',createdAt:at,updatedAt:at});
+ await db.doc('moodle_categorias/category').set({categoryNumber:'9001',programCode:'ADM',programName:'Programa ficticio',status:'Activo',createdAt:at,updatedAt:at});
+ await db.doc('moodle_plantillas/legacy').set({templateCourse:'LEGACY_CSV',name:'Plantilla anterior',modality:'Demo',programCode:'',status:'Activo',createdAt:at,updatedAt:at});
+ const row=id=>({cycle:'27-1',program:'ADM',group:'27-1 ADM 11 01',subjectId:'DEMO101',subjectName:'Materia '+id,moodleId:'CURSO-'+id,
+  normalizedMoodleId:'curso-'+id,teacherName:'Docente ficticio',teacherMoodleUser:'ficticio',status:'EN_REVISION',observations:'',assignmentType:'REGULAR',
+  shared:false,sourceAssignmentId:'',sharedGroups:[],sharedPrograms:[],special:false,studentEnrollments:'',createdBy:uid,createdByName:'Sistemas ficticio',createdByRole:'Sistemas',createdByPrograms:['ADM'],
+  createdAt:at,updatedAt:at,updatedBy:uid,updatedByName:'Sistemas ficticio',updatedByRole:'Sistemas',revision:0,deletedAt:null});
+ for(const id of ['a','b','c'])await db.doc('asignaciones/'+id).set(row(id));
+ await db.doc('asignaciones/postgrad').set({...row('postgrad'),program:'SMH',group:'27-1 SMH 11 01',status:'EN_CAPTURA'});
+ const actor={uid},exportCsv=createTemplateExportService(db),catalog=createTemplateCatalogService(db),r03=createR03Service(db),r04=createR04Service(db),cycle=createCycleService(db),lookup=createTemplateChoices(db),categoryCommand=createCategoryOperations(db),programCommand=createProgramOperations(db);
+ const templateCommand=createTemplateOperations(db);
+ const batchCommand=createNomenclatureBatch(db),categoryBatchCommand=createCategoryBatch(db),subjectBatchCommand=createSubjectBatch(db),groupBatchCommand=createGroupBatch(db),teacherBatchCommand=createTeacherBatch(db),groupPage=createGroupPage(db,{documentId:()=>admin.firestore.FieldPath.documentId()}),subjectPage=createSubjectPage(db,{documentId:()=>admin.firestore.FieldPath.documentId()}),catalogPage=createCatalogPage(db,{documentId:()=>admin.firestore.FieldPath.documentId()}),teacherPage=createTeacherPage(db),auditPage=createAuditPage(db,{documentId:()=>admin.firestore.FieldPath.documentId()});
+ const input=(op,revision,version,templateId,course,name)=>({operationId:op,cycle:'27-1',activeVersionId:version,
+  items:[{assignmentId:'a',revision,templateId,templateCourse:course,templateName:name}]});
+ await exportCsv(actor,input('old',0,null,'legacy','LEGACY_CSV','Plantilla anterior'));
+ const calls=[],responses=[],unexpected=[];
+ functionsServer=httpServer(async(req,res)=>{
+  res.setHeader('access-control-allow-origin','*');res.setHeader('access-control-allow-headers','authorization, content-type, firebase-instance-id-token, x-firebase-appcheck');
+  res.setHeader('access-control-allow-methods','POST, OPTIONS');
+  if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
+  try {
+   assert.equal(req.method,'POST');const name=new URL(req.url,'http://127.0.0.1').pathname.split('/').at(-1);
+   const token=String(req.headers.authorization||'').replace(/^Bearer /i,'');const identity=await app.auth().verifyIdToken(token);
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);const data=JSON.parse(Buffer.concat(chunks).toString('utf8')).data||{};
+   const handlers={r05TemplateChoices:()=>lookup({uid:identity.uid},data),r05TemplateExport:()=>exportCsv({uid:identity.uid},data),r05TemplateCommand:()=>templateCommand({uid:identity.uid},data),r05CategoryCommand:()=>categoryCommand({uid:identity.uid},data),r05CategoryBatch:()=>categoryBatchCommand({uid:identity.uid},data),r05SubjectBatch:()=>subjectBatchCommand({uid:identity.uid},data),r05GroupBatch:()=>groupBatchCommand({uid:identity.uid},data),r05TeacherBatch:()=>teacherBatchCommand({uid:identity.uid},data),r05GroupPage:()=>groupPage({uid:identity.uid},data),r05SubjectPage:()=>subjectPage({uid:identity.uid},data),r05CatalogPage:()=>catalogPage({uid:identity.uid},data),r05TeacherPage:()=>teacherPage({uid:identity.uid},data),r05ProgramCommand:()=>programCommand({uid:identity.uid},data),r05NomenclatureBatch:()=>batchCommand({uid:identity.uid},data),r05AuditPage:()=>auditPage({uid:identity.uid},data),
+    r04ExportCheck:()=>r04.exportCheck({uid:identity.uid},data),r04Requests:()=>r04.list({uid:identity.uid}),r03Command:()=>r03.execute({uid:identity.uid},data),
+    r03Result:()=>r03.result({uid:identity.uid},data),cycleContext:()=>cycle.inspect({uid:identity.uid})};
+   if(!Object.hasOwn(handlers,name)){unexpected.push(name);throw Object.assign(Error('Callable no admitido en ensayo.'),{code:'not-found'});}
+   calls.push(name);const result=await handlers[name]();responses.push({name,state:result?.state??''});res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({result}));
+  } catch(error){const status=error.code==='permission-denied'?403:error.code==='unauthenticated'?401:error.code==='not-found'?404:400;
+   res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify({error:{status:String(error.code||'internal').toUpperCase().replaceAll('-','_'),message:error.message}}));}
+ });
+ const functionsPort=await listen(functionsServer);forbidden(functionsPort);
+ web=httpServer(async(req,res)=>{
+  try {
+   const path=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);
+   let file=resolve(webRoot,'.'+path);assert(file===webRoot||file.startsWith(webRoot+sep));
+   if(!extname(file))file=resolve(webRoot,'index.local.html');
+   let body=await readFile(file);const ext=extname(file);
+   if(ext==='.js'){
+    let text=body.toString('utf8').replaceAll('demo-spai-tup',project);
+    const original='{ auth: 19099, firestore: 18080, functions: 15001, storage: 19199 }';
+    if(text.includes(original))text=text.replace(original,`{ auth: ${authPort}, firestore: ${lab.ports.origin}, functions: ${functionsPort}, storage: 9 }`);
+    body=Buffer.from(text);
+   }
+   res.writeHead(200,{'content-type':({'.js':'text/javascript','.html':'text/html','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'})[ext]||'application/octet-stream'});res.end(body);
+  }catch{res.writeHead(404);res.end();}
+ });
+ const webPort=await listen(web);forbidden(webPort);
+ const allowed=new Set([webPort,authPort,lab.ports.origin,functionsPort]);
+ browser=await chromium.launch({channel:'msedge',headless:true});const context=await browser.newContext({viewport:{width:1450,height:1000},serviceWorkers:'block'});
+ const blocked=[];await context.route('**/*',route=>{const url=new URL(route.request().url());
+  if(url.protocol==='http:'&&url.hostname==='127.0.0.1'&&allowed.has(Number(url.port)))return route.continue();
+  blocked.push(url.origin);return route.abort();});
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(`http://127.0.0.1:${webPort}/`);
+ await page.getByLabel('Cuenta ficticia del emulador').selectOption(email);
+ await page.getByRole('button',{name:'Ingresar a DEMO',exact:true}).click();
+ await expect(page.locator('nav')).toBeVisible({timeout:60000});
+ await page.goto(`http://127.0.0.1:${webPort}/asignaturas`);
+ await page.locator('input[type=file]').setInputFiles({name:'materias.csv',mimeType:'text/csv',buffer:Buffer.from('id_asignatura,nombre_asignatura,activo\nUI01,ASIGNATURA FICTICIA UNO,SI\nUI02,ASIGNATURA FICTICIA DOS,SI\n')});
+ await page.getByRole('button',{name:'Guardar archivo'}).click();
+ await expect(page.getByText('2 asignaturas guardadas correctamente.')).toBeVisible({timeout:60000});
+ assert.equal((await db.doc('asignaturas/UI01').get()).exists,true);assert.equal((await db.doc('asignaturas/UI02').get()).exists,true);
+ assert(calls.includes('r05SubjectBatch'));
+ await page.getByRole('link',{name:'Abrir consulta paginada'}).click();
+ await expect(page.getByText('2 asignaturas en la consulta autorizada.')).toBeVisible({timeout:30000});assert(calls.includes('r05SubjectPage'));
+ await page.goto(`http://127.0.0.1:${webPort}/grupos`);
+ await page.locator('input[type=file]').setInputFiles({name:'grupos.csv',mimeType:'text/csv',buffer:Buffer.from('grupo,activo\n27-1 ADM 11 04,SI\n')});
+ await page.getByRole('button',{name:'Guardar archivo'}).click();
+ await expect.poll(async()=>(await db.doc('grupos/27_1_ADM_11_04').get()).exists,{timeout:60000}).toBe(true);
+ try{await expect(page.getByText('1 grupos guardados o actualizados correctamente.')).toBeVisible({timeout:10000});}
+ catch(error){console.log('Diagnóstico de grupos:',JSON.stringify({calls:calls.filter(c=>c==='r05GroupBatch'),responses:responses.filter(c=>c.name==='r05GroupBatch'),errors,batches:(await db.collection('importaciones_grupos_r05').get()).docs.map(d=>({state:d.data().state,next:d.data().next})),component:await page.evaluate(()=>{const c=window.ng?.getComponent(document.querySelector('spai-groups-page'));return c?{saving:c.csvSaving,message:c.csvImportMessage,errors:c.csvImportErrors,busy:c.groupBatches.busy(),loading:c.groupBatches.loading(),batches:c.groupBatches.batches()}:null;}),body:(await page.locator('main').innerText()).slice(0,1800)}));throw error;}
+ assert.equal((await db.doc('grupos/27_1_ADM_11_04').get()).exists,true);assert(calls.includes('r05GroupBatch'));
+ await page.getByRole('link',{name:'Abrir consulta paginada'}).click();
+ await expect(page.getByText('3 grupos en la consulta autorizada.')).toBeVisible({timeout:30000});assert(calls.includes('r05GroupPage'));
+ await page.goto(`http://127.0.0.1:${webPort}/docentes`);
+ await page.locator('input[type=file]').setInputFiles({name:'docentes.csv',mimeType:'text/csv',buffer:Buffer.from('nombre_completo,usuario_moodle,estatus,correo\nDOCENTE FICTICIO,docente.demo,VALIDADO,docente.demo@fixture.invalid\n')});
+ await page.getByRole('button',{name:'Guardar archivo'}).click();
+ await expect(page.getByText('1 docentes procesados correctamente.')).toBeVisible({timeout:60000});
+ assert.equal((await db.doc('docentes/docente.demo').get()).exists,true);assert(calls.includes('r05TeacherBatch'));
+ await page.getByRole('link',{name:'Abrir consulta paginada'}).click();
+ await expect(page.getByText('1 docentes en la consulta autorizada.')).toBeVisible({timeout:30000});assert(calls.includes('r05TeacherPage'));
+ await page.goto(`http://127.0.0.1:${webPort}/moodle?tab=catalogos`);
+ const categorySide=page.locator('.category-side-panel');await categorySide.getByRole('link',{name:'Abrir consulta paginada'}).click();
+ await expect(page.getByText('1 registros en la consulta autorizada.')).toBeVisible({timeout:30000});
+ await page.getByRole('link',{name:'Volver al catálogo'}).click();
+ const templatePanel=page.locator('.template-side-panel');
+ await templatePanel.getByRole('link',{name:'Abrir consulta paginada'}).click();
+ await expect(page.getByText('1 registros en la consulta autorizada.')).toBeVisible({timeout:30000});
+ await page.getByRole('link',{name:'Volver al catálogo'}).click();
+ await templatePanel.getByRole('button',{name:'Plantilla',exact:true}).click({timeout:30000});
+ let templateModal=page.getByRole('dialog');await templateModal.getByLabel('Nombre corto Moodle *').fill('UI_DEMO');
+ await templateModal.getByLabel('Tipo *').selectOption('Demo');await templateModal.getByRole('button',{name:'Guardar plantilla'}).click();
+ await expect(page.getByText('Plantilla de curso guardada correctamente.')).toBeVisible({timeout:30000});
+ await expect.poll(async()=>(await db.collection('moodle_plantillas').where('templateCourse','==','UI_DEMO').get()).size).toBe(1);
+ const templateRow=templatePanel.locator('tr').filter({hasText:'UI_DEMO'});await expect(templateRow).toBeVisible({timeout:30000});
+ await templateRow.getByRole('button',{name:'Editar plantilla'}).click();templateModal=page.getByRole('dialog');
+ await templateModal.getByLabel('Estado').selectOption('Inactivo');await templateModal.getByRole('button',{name:'Guardar plantilla'}).click();
+ await expect(page.getByText(/Una asignación puede utilizar la plantilla genérica/)).toBeVisible({timeout:30000});
+ assert.equal((await db.collection('moodle_plantillas').where('templateCourse','==','UI_DEMO').get()).docs[0].data().status,'Activo');
+ await templateModal.getByRole('button',{name:'Cancelar'}).click();
+ const categoryFile=page.locator('.category-side-panel input[type="file"]');await expect(categoryFile).toBeEnabled({timeout:30000});
+ await categoryFile.setInputFiles({name:'invalid-fixture.csv',mimeType:'text/csv',buffer:Buffer.from('categoria,programa,estado\n9002,MAH,Activo\n9003,MISSING,Activo\n')});
+ await expect(page.getByText(/Fila 3: .*No se modificaron las categorías/)).toBeVisible({timeout:30000});
+ assert.equal((await db.doc('moodle_categorias/9002-mah').get()).exists,false);
+ await categoryFile.setInputFiles({name:'valid-fixture.csv',mimeType:'text/csv',buffer:Buffer.from('categoria,programa,estado\n9002,MAH,Activo\n')});
+ await expect(page.getByText(/Se cargaron 1 categoria/)).toBeVisible({timeout:30000});
+ assert.equal((await db.doc('moodle_categorias/9002-mah').get()).data().programCode,'MAH');
+ assert.equal((await db.collection('moodle_operaciones_categorias').get()).size,1);
+ for(const code of ['DER','LAW'])await db.doc('programas/'+code).set({code,name:'Programa '+code,programType:'Licenciatura',academicArea:'TUP',status:'Activo',createdAt:at,updatedAt:at});
+ const categoryRows=[{rowNumber:2,command:{categoryNumber:'9003',programCode:'DER',programName:'Programa DER',status:'Activo'}},
+  {rowNumber:4,command:{categoryNumber:'9004',programCode:'LAW',programName:'Programa LAW',status:'Activo'}}];
+ await categoryBatchCommand(actor,{action:'begin',batchId:'category-restart',rows:categoryRows});
+ await categoryBatchCommand(actor,{action:'step',batchId:'category-restart'});await categoryBatchCommand(actor,{action:'step',batchId:'category-restart'});
+ const categoryOperation=createHash('sha256').update(JSON.stringify([uid,'category-restart',0])).digest('hex');
+ await categoryCommand(actor,{...categoryRows[0].command,action:'save',operationId:categoryOperation});
+ await page.reload();
+ const categoryPanel=page.locator('section[aria-label="Lotes de categorías"] > div').filter({hasText:'category-restart'});
+ await expect(categoryPanel.getByRole('button',{name:'Reanudar lote'})).toBeVisible({timeout:30000});
+ await categoryPanel.getByRole('button',{name:'Reanudar lote'}).click();
+ await expect.poll(async()=>(await categoryBatchCommand(actor,{action:'list'})).batches.find(b=>b.batchId==='category-restart')?.state).toBe('COMPLETADO');
+ assert.equal((await db.doc('moodle_categorias/9003-der').get()).exists,true);assert.equal((await db.doc('moodle_categorias/9004-law').get()).exists,true);
+ const prepared=await catalog(actor,{action:'prepare',operationId:'prepare',rows:[{templateCourse:'NEW_CSV',name:'Plantilla nueva',modality:'Demo',programCode:'',status:'Activo'}]});
+ await catalog(actor,{action:'verify',operationId:'verify',lotId:prepared.lotId});
+ await catalog(actor,{action:'activate',operationId:'activate',lotId:prepared.lotId,expectedActiveVersionId:null});
+ const template=(await db.collection('moodle_catalogos_plantillas').doc(prepared.lotId).collection('filas').get()).docs[0].id;
+ await exportCsv(actor,input('new',1,prepared.lotId,template,'NEW_CSV','Plantilla nueva'));
+ await page.goto(`http://127.0.0.1:${webPort}/moodle?tab=lotes`);
+ const a=page.locator('tr').filter({hasText:'CURSO-a'});await expect(a).toBeVisible({timeout:60000});
+ const select=a.getByLabel('Estado de la asignación en Moodle');await expect(select).toBeEnabled();
+ await select.selectOption('CARGADO_MOODLE');let modal=page.getByRole('dialog',{name:'Confirmar carga en Moodle'});await expect(modal).toBeVisible();
+ await expect(modal.getByRole('option',{name:/LEGACY_CSV/})).toHaveCount(1);
+ await expect(modal.getByRole('option',{name:/NEW_CSV/})).toHaveCount(1);
+ await modal.getByRole('button',{name:'Cancelar'}).click();await expect(modal).toHaveCount(0);
+ assert.equal((await db.doc('asignaciones/a').get()).data().status,'EN_REVISION');
+ await select.selectOption('CARGADO_MOODLE');modal=page.getByRole('dialog',{name:'Confirmar carga en Moodle'});await expect(modal).toBeVisible();
+ await modal.getByLabel('CSV utilizado').selectOption({label:await modal.getByRole('option',{name:/LEGACY_CSV/}).textContent()});
+ await modal.getByRole('button',{name:'Confirmar declaración'}).click();await expect(modal).toHaveCount(0);
+ await expect.poll(async()=>(await db.doc('asignaciones/a').get()).data().status).toBe('CARGADO_MOODLE');
+ const loaded=(await db.doc('asignaciones/a').get()).data();assert.equal(loaded.moodleLoadedTemplate.templateCourse,'LEGACY_CSV');
+ assert.equal(loaded.moodleLoadedTemplate.catalogOrigin,'LEGADO');assert.equal(loaded.moodleLoadedTemplate.declaredLocally,true);
+ await page.locator('.batch-status-filter').selectOption('EN_REVISION');
+ await page.getByRole('button',{name:'Lote cargado'}).click();modal=page.getByRole('dialog',{name:'Confirmar carga en Moodle'});await expect(modal).toBeVisible();
+ await expect(modal.getByLabel('Explica por qué no está disponible la referencia')).toHaveCount(2);
+ await modal.getByLabel('Explica por qué no está disponible la referencia').nth(0).fill('Curso ficticio sin referencia conservada');
+ await modal.getByLabel('Explica por qué no está disponible la referencia').nth(1).fill('Archivo ficticio anterior no disponible');
+ await modal.getByRole('button',{name:'Confirmar declaración'}).click();await expect(modal).toHaveCount(0);
+ await expect.poll(async()=>(await db.doc('asignaciones/c').get()).data().status).toBe('CARGADO_MOODLE');
+ for(const id of ['b','c'])assert.equal((await db.doc('asignaciones/'+id).get()).data().moodleLoadedTemplate.state,'SIN_REFERENCIA');
+ await page.goto(`http://127.0.0.1:${webPort}/nomenclaturas`);
+ await page.getByRole('link',{name:'Abrir consulta paginada'}).click();
+ await expect(page.getByText('2 registros en la consulta autorizada.')).toBeVisible({timeout:30000});
+ await page.getByRole('link',{name:'Volver al catálogo'}).click();
+ await expect(page.getByText('Maestría ficticia Salud').first()).toBeVisible({timeout:30000});
+ await expect(page.locator('input[type="file"]')).toBeEnabled({timeout:30000});
+ await page.locator('input[type="file"]').setInputFiles({name:'fixture.csv',mimeType:'text/csv',buffer:Buffer.from(
+  'abreviatura,nombre_programa,tipo_programa,estado_programa,nombre_plan,estado_abreviatura,coordinador_responsable,observaciones\nSMH,Maestría ficticia Salud,,Activo,Plan Salud,ACTIVA,,Salud\n')});
+ await expect(page.getByText(/nomenclaturas procesadas/)).toBeVisible({timeout:30000});
+ assert.equal((await db.doc('programas/MAH').get()).data().programType,'Maestría');
+ assert.equal((await db.doc('programas/MAH').get()).data().academicArea,'Salud');
+ assert.equal((await db.doc('nomenclaturas_programas/smh').get()).data().programCode,'MAH');
+ assert.equal((await db.doc('programas/SMH').get()).exists,false);
+ await expect(page.locator('input[type="file"]')).toBeEnabled({timeout:30000});
+ await page.locator('input[type="file"]').setInputFiles({name:'invalid-programs.csv',mimeType:'text/csv',buffer:Buffer.from(
+  'abreviatura,nombre_programa,tipo_programa,estado_programa,nombre_plan,estado_abreviatura,coordinador_responsable,observaciones\nNEW1,Programa nuevo,Licenciatura,Activo,Plan,ACTIVA,,Campus TUP\nSMH,Nombre modificado,,Activo,Plan Salud,ACTIVA,,Salud\n')});
+ await expect(page.getByText(/Fila 3 \(SMH\)/).first()).toBeVisible({timeout:30000});
+ assert.equal((await db.doc('programas/NEW1').get()).exists,false);
+ assert.equal((await db.doc('programas/MAH').get()).data().name,'Maestría ficticia Salud');
+ const fixtureRow=code=>({program:{code,name:'Programa '+code,academicArea:'TUP',programType:'Licenciatura',modality:'Escolarizada',coordinator:'',status:'Activo'},
+  nomenclature:{abbreviation:code,programCode:code,programName:'Programa '+code,planName:'Plan ficticio',planCode:code,status:'ACTIVA',notes:''}});
+ const recoverRows=[fixtureRow('REC1'),fixtureRow('REC2')];
+ await batchCommand(actor,{action:'begin',batchId:'fixture-restart',rows:recoverRows});
+ await batchCommand(actor,{action:'step',batchId:'fixture-restart'});await batchCommand(actor,{action:'step',batchId:'fixture-restart'});
+ const operationId=createHash('sha256').update(JSON.stringify([uid,'fixture-restart',0])).digest('hex');
+ await programCommand(actor,{...recoverRows[0],action:'save',operationId});
+ await page.reload();
+ const batchPanel=page.locator('section[aria-label="Lotes de nomenclaturas"] > div').filter({hasText:'fixture-restart'});
+ await expect(batchPanel.getByRole('button',{name:'Reanudar lote'})).toBeVisible({timeout:30000});
+ await batchPanel.getByRole('button',{name:'Reanudar lote'}).click();
+ await expect.poll(async()=>(await batchCommand(actor,{action:'list'})).batches.find(b=>b.batchId==='fixture-restart')?.state).toBe('COMPLETADO');
+ assert.equal((await db.doc('programas/REC1').get()).exists,true);assert.equal((await db.doc('programas/REC2').get()).exists,true);
+ await page.goto(`http://127.0.0.1:${webPort}/ligas-meet`);
+ await page.getByRole('button',{name:'Sesiones de Posgrado'}).click();
+ await expect(page.getByText('CURSO-postgrad')).toBeVisible({timeout:30000});
+ await db.doc('bitacora/baja_fixture').set({module:'Seguridad',action:'BAJA_USUARIO_INICIADA',source:'SERVIDOR',operationId:'fixture',actorId:'actor',entityId:'target',user:'Actor histórico ficticio',createdAt:'2025-01-01T00:00:00.000Z'});
+ await db.doc('bitacora/baja_auth_fixture').set({module:'Seguridad',action:'BAJA_AUTH_COMPLETADA',source:'SERVIDOR',operationId:'fixture',actorId:'actor',entityId:'target',createdAt:'2027-12-31T00:00:00.000Z'});
+ for(let i=0;i<11;i++)await db.doc('bitacora/page_'+i).set({module:'Seguridad',action:'PRUEBA',cycle:'27-1',user:'Prueba',createdAt:'2027-01-01T00:00:00.000Z'});
+ await db.doc('bitacora/baja_inline').set({module:'Vinculo',action:'BAJA_USUARIO_INICIADA',source:'SERVIDOR',operationId:'inline',actorId:'actor',entityId:'target',user:'Actor en misma página',createdAt:'2027-01-01T00:00:00.000Z'});
+ await db.doc('bitacora/baja_auth_inline').set({module:'Vinculo',action:'BAJA_AUTH_COMPLETADA',source:'SERVIDOR',operationId:'inline',actorId:'actor',entityId:'target',createdAt:'2027-01-02T00:00:00.000Z'});
+ await page.goto(`http://127.0.0.1:${webPort}/bitacora`);
+ await page.getByRole('button',{name:'Consulta paginada'}).click();
+ await page.getByLabel('Módulo exacto').fill('Seguridad');await page.getByRole('button',{name:'Aplicar filtros'}).click();
+ await expect(page.getByText('Actor histórico ficticio')).toBeVisible({timeout:30000});
+ await expect(page.getByText('13 eventos con fecha coinciden con esta consulta.')).toBeVisible();
+ await page.getByRole('button',{name:'Siguiente'}).click();await expect(page.getByText('Página 2')).toBeVisible();
+ await page.getByRole('button',{name:'Anterior'}).click();await expect(page.getByText('Actor histórico ficticio')).toBeVisible();
+ await page.getByLabel('Acción exacta').fill('PRUEBA');await page.getByLabel('Ciclo exacto').fill('27-1');
+ await page.getByRole('button',{name:'Aplicar filtros'}).click();
+ await expect(page.getByText('11 eventos con fecha coinciden con esta consulta.')).toBeVisible();
+ await page.getByLabel('Acción exacta').fill('');await page.getByLabel('Ciclo exacto').fill('');
+ await page.getByLabel('Módulo exacto').fill('Vinculo');await page.getByRole('button',{name:'Aplicar filtros'}).click();
+ await expect(page.getByText('Actor en misma página')).toHaveCount(2,{timeout:30000});
+ assert(calls.includes('r05TemplateChoices')&&calls.includes('r05TemplateCommand')&&calls.includes('r03Command')&&calls.includes('r05CategoryBatch')&&calls.includes('r05NomenclatureBatch')&&calls.includes('r05AuditPage'));assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+ await context.close();console.log('full-app-c06-c07-c10-c14: PASS (Angular completo, Auth/Firestore y Rules emulados, categorías, selección, lote y posgrado de Salud)');
+ console.log('Solicitudes externas bloqueadas:',blocked.length);
+ },{realRules:true});
+} finally {if(browser)await browser.close();await close(web);await close(functionsServer);if(app)await app.delete();if(auth)await auth.stop();delete process.env.FIRESTORE_EMULATOR_HOST;delete process.env.FIREBASE_AUTH_EMULATOR_HOST;}

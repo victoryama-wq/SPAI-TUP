@@ -1,0 +1,46 @@
+{
+  "sameApplication": true,
+  "originalRoutesAndSessionUnchanged": true,
+  "source": "SPAI-TUP-R04-C05-AUDITORIA preserved original R04 pages; current pure CSV parsing fixes retained",
+  "build": "production",
+  "r05OriginalSourcesPreserved": true,
+  "selected": [
+    {
+      "replace": "src/app/features/moodle/pages/moodle-page.component.ts",
+      "with": "src/app/features/moodle/pages/moodle-page.component.r04.ts",
+      "sha256": "6c060a9bec7cbb5684af7f48c7c63a4e95c71fc34f3e66a25aaddc846ebc2b38"
+    },
+    {
+      "replace": "src/app/features/nomenclatures/pages/nomenclatures-page.component.ts",
+      "with": "src/app/features/nomenclatures/pages/nomenclatures-page.component.r04.ts",
+      "sha256": "930a02f637161f6ad0122f9c3304e2c586aed7de53ef199763a486e6e3c5d742"
+    },
+    {
+      "replace": "src/app/features/groups/pages/groups-page.component.ts",
+      "with": "src/app/features/groups/pages/groups-page.component.r04.ts",
+      "sha256": "db989d03b5cda1d13aa9d74525720e0729d62f314081fae07bb3a9890dd968de"
+    },
+    {
+      "replace": "src/app/features/subjects/pages/subjects-page.component.ts",
+      "with": "src/app/features/subjects/pages/subjects-page.component.r04.ts",
+      "sha256": "6e8e9b2932094affa2d883153693d04c7053ec104a3b1d9b8952b259934ca9ff"
+    },
+    {
+      "replace": "src/app/features/teachers/pages/teachers-page.component.ts",
+      "with": "src/app/features/teachers/pages/teachers-page.component.r04.ts",
+      "sha256": "582fadbae8ed14ff5f093a2418c49653efc4fa243949fa8cadbfb690e432a15c"
+    },
+    {
+      "replace": "src/app/features/moodle/data/moodle-categories.repository.ts",
+      "with": "src/app/features/moodle/data/moodle-categories.repository.r04.ts",
+      "sha256": "a395d67c066c623fe29f832a27540b8a4b23e780e46db75ee8f4538405c254e0"
+    }
+  ],
+  "templates": [
+    "src/app/features/moodle/pages/moodle-page.component.r04.html",
+    "src/app/features/nomenclatures/pages/nomenclatures-page.component.r04.html",
+    "src/app/features/groups/pages/groups-page.component.r04.html",
+    "src/app/features/subjects/pages/subjects-page.component.r04.html",
+    "src/app/features/teachers/pages/teachers-page.component.r04.html"
+  ]
+}

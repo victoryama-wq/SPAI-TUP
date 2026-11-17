@@ -2,6 +2,8 @@
 const {createHash} = require('node:crypto');
 const P = require('../security/policy');
 const {assertNoDependencies} = require('./dependencies');
+const {guardedWrite,retired}=require('./retirement-fence');
+const {assignmentWindow}=require('./assignment-window');
 const OPERATIVE = ['Preparacion', 'Captura', 'Captura cerrada'];
 const TRANSITIONS = {start:['Preparacion','Captura'], closeCapture:['Captura','Captura cerrada'], reopen:['Captura cerrada','Captura'], close:['Captura cerrada','Cerrado']};
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -30,19 +32,23 @@ function createCycleService(db, {nowMillis=Date.now}={}) {
   }
   // Only derived control metadata is initialized. Never edits/migrates cycle records.
   async function inspect(auth) {
-    return db.runTransaction(async tx=>{
+    return guardedWrite(db,async tx=>{
       const {effective}=await readActor(tx,auth);
       const {fence,cycles,groups}=await readCycles(tx);
       const actor=effective();
       P.assert(actor.active && ['ciclos','asignaciones','dashboard','docentes','grupos'].some(k=>P.RANK[actor.permissions[k]]>0),'Sin permiso de consulta de ciclos.');
-      const result=context(cycles,groups); tx.set(fence,result); return {state:result.state,cycleId:result.cycleId,code:result.code};
+      const result={...context(cycles,groups),...assignmentWindow(cycles)}; tx.set(fence,result); return {state:result.state,cycleId:result.cycleId,code:result.code};
     });
   }
   async function execute(auth,data) {
     P.assert(data && validId(data.operationId), 'Identificador de operación inválido.', 'invalid-argument');
     P.assert(data.action==='purge' || data.action==='create' || data.action==='specials' || data.action==='schedule' || Object.hasOwn(TRANSITIONS,data.action),'Operación de ciclo no admitida.','invalid-argument');
-    return db.runTransaction(async tx=>{
+    return guardedWrite(db,async tx=>{
       const {profile,effective}=await readActor(tx,auth);
+      // Same transaction fence as the commands that write private R04 dependencies.
+      // Read before the cycle snapshot; a winning purge advances both fences.
+      const r04Fence=data.action==='purge'?db.doc('r04_control/asignaciones'):null;
+      if(r04Fence)await tx.get(r04Fence);
       const {fence,cycles,current,groups}=await readCycles(tx);
       const opId=`${auth.uid}_${data.operationId}`;
       const op=db.doc(`operaciones_ciclo/${opId}`);
@@ -82,7 +88,9 @@ function createCycleService(db, {nowMillis=Date.now}={}) {
         tx.delete(db.doc(`ciclos/${existing.id}`));
         tx.create(tombstone,{cycleId:existing.id,code,deletedAt:event.createdAt,operationId:data.operationId});
         tx.create(idTombstone,{cycleId:existing.id,code,deletedAt:event.createdAt,operationId:data.operationId});
-        tx.set(fence,context(cycles.filter(c=>c.id!==existing.id),groups));
+        const remaining=cycles.filter(c=>c.id!==existing.id);
+        tx.set(fence,{...context(remaining,groups),...assignmentWindow(remaining)});
+        tx.set(r04Fence,{lastHistoricalPurgeId:opId},{merge:true});
         tx.create(db.doc(`bitacora/ciclo_${opId}`),{...event,module:'Ciclos',entity:'ciclos',entityId:existing.id,description:`Histórico sin dependencias eliminado: ${code}`,source:'SERVIDOR',integrity:'VERIFICADO'});
         tx.create(db.doc(`eventos_ciclo/${opId}`),{...event,state:'PENDIENTE',delivery:'SIMULATED_ONLY'});
         tx.create(op,{requestHash:hash(data),result,createdAt:event.createdAt});
@@ -93,6 +101,7 @@ function createCycleService(db, {nowMillis=Date.now}={}) {
         P.assert(current.length===0,'Ya existe un ciclo operativo.','failed-precondition');
         P.assert(cycles.length<2,'LIMITE_CICLOS: ya hay dos ciclos registrados. Elimina explícitamente el histórico anterior antes de crear otro.','failed-precondition');
         P.assert(/^\d{2}-\d$/.test(code),'Código inválido.','invalid-argument');
+        P.assert(!await retired(tx,db,{cycle:code,cycleId:data.operationId}),'CICLO_RETIRADO: el código o ID no se reutiliza.','failed-precondition');
         P.assert(!cycles.some(c=>c.code?.toLowerCase()===code.toLowerCase()),'Código de ciclo existente.','already-exists');
         const label=String(data.payload?.label??'').trim(); P.assert(label.length>=3 && label.length<=160,'Indica el nombre del ciclo.','invalid-argument');
         ref=db.doc(`ciclos/${data.operationId}`);
@@ -123,7 +132,8 @@ function createCycleService(db, {nowMillis=Date.now}={}) {
       const result={cycleId:ref.id,revision:next.revision,status:next.status,operationId:data.operationId};
       const event={...actor,cycleId:ref.id,cycle:code,action:data.action,previous:existing||null,next,createdAt:now,reason:String(data.reason||'').trim(),operationId:data.operationId};
       if(existing) tx.set(ref,next); else tx.create(ref,next);
-      tx.set(fence,context([...cycles.filter(c=>c.id!==ref.id),next],groups));
+      const updatedCycles=[...cycles.filter(c=>c.id!==ref.id),next];
+      tx.set(fence,{...context(updatedCycles,groups),...assignmentWindow(updatedCycles)});
       tx.create(db.doc(`bitacora/ciclo_${opId}`),{...event,module:'Ciclos',entity:'ciclos',entityId:ref.id,description:`${data.action}: ${code}`,source:'SERVIDOR',integrity:'VERIFICADO'});
       tx.create(db.doc(`eventos_ciclo/${opId}`),{...event,state:'PENDIENTE',delivery:'SIMULATED_ONLY'});
       tx.create(op,{requestHash:hash(data),result,createdAt:now});

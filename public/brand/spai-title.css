@@ -1,0 +1,52 @@
+/* Compact SPAI identity, supplied by the owner. The header toggle stays intact. */
+spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle {
+  background: url('./SPAItitulo.png') center / contain no-repeat;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  height: 76px;
+  left: 18px;
+  width: 252px;
+}
+
+spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle img,
+spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle::after,
+spai-root .app-shell.header-collapsed .nav-region .compact-brand {
+  /* Overrides the legacy component's scoped compact label and underline. */
+  display: none !important;
+}
+
+spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+@media (max-width: 1320px) {
+  spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle {
+    height: 68px;
+    left: 12px;
+    width: 222px;
+  }
+}
+
+@media (max-width: 1100px) {
+  spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle {
+    height: 58px;
+    width: 170px;
+  }
+
+  spai-root .app-shell.header-collapsed .nav-region .module-bar {
+    padding-left: 198px !important;
+  }
+}
+
+@media (max-width: 720px) {
+  spai-root .app-shell.header-collapsed .nav-region .nav-menu-toggle {
+    height: 46px;
+    width: 134px;
+  }
+
+  spai-root .app-shell.header-collapsed .nav-region .module-bar {
+    padding-left: 162px !important;
+  }
+}

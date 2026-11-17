@@ -26,9 +26,7 @@
 .coordination-operational-edit .english-modality-field,
 .coordination-operational-edit .english-subject-field,
 .coordination-operational-edit .fixed-status-field,
-.coordination-operational-edit .moodle-id-field,
-.systems-operational-edit .subject-field,
-.systems-operational-edit .moodle-id-field {
+.systems-operational-edit .subject-field {
   pointer-events: none;
   opacity: 0.58;
 }
@@ -1184,20 +1182,20 @@ td[colspan] {
 }
 
 .moodle-id {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .propedeutic-id {
   background: #eef0ff;
   border-radius: 999px;
   color: #3949ab;
-  display: inline-flex;
+  box-sizing: border-box;
+  display: inline-block;
   font-size: 10.5px;
   line-height: 1.1;
   max-width: 100%;
   padding: 5px 7px;
-  white-space: nowrap;
-  word-break: keep-all;
 }
 
 .pending-label {
@@ -1396,6 +1394,8 @@ td[colspan] {
   z-index: 120;
 }
 
+.modal-backdrop[hidden] { display: none; }
+
 .modal-panel {
   background: #ffffff;
   border: 1px solid #d7e4f8;
@@ -1488,6 +1488,8 @@ td[colspan] {
   grid-template-columns: minmax(170px, 1fr) minmax(120px, 145px);
   min-width: 0;
 }
+.assignment-sharing { display: contents; }
+.assignment-sharing > * { min-width: 0; }
 
 .special-mode-form .assignment-state-row {
   grid-column: 3 / -1;
@@ -2015,7 +2017,7 @@ td[colspan] {
     overflow: hidden;
   }
 
-  td {
+  td:nth-child(n) {
     align-items: start;
     border-bottom: 1px solid #edf4ff;
     display: grid;
@@ -2024,6 +2026,7 @@ td[colspan] {
     min-height: 46px;
     padding: 12px 14px;
     text-align: left;
+    width: auto;
   }
 
   td:last-child {
@@ -3234,4 +3237,214 @@ td[colspan] {
 }
 @media (max-width: 480px) {
   .table-panel > .panel-title .filters { grid-template-columns: minmax(0,1fr); }
+}
+.id-follow-up { display:block; margin-top:.35rem; padding:.3rem .55rem; border-radius:.35rem; background:#fff4d3; color:#694900; }
+
+/* Assignment dialogs share SPAI's navy heading, cyan accent and compact controls.
+   These rules are scoped to editing/correction; capture forms keep their layout. */
+.modal-panel.assignment-editor-modal,
+.modal-panel.id-correction-modal {
+  padding: 0;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 12px;
+  max-height: calc(100dvh - 48px);
+}
+.modal-panel.assignment-editor-modal { width: min(1040px, 100%); }
+.modal-panel.id-correction-modal { width: min(680px, 100%); }
+.assignment-editor-modal .modal-header,
+.id-correction-modal .modal-header {
+  padding: 22px 24px;
+  border-left: 4px solid #2ec4db;
+  background: linear-gradient(135deg, #0b1f4b, #103b7c);
+}
+.assignment-editor-modal .modal-header span,
+.id-correction-modal .modal-header span { color: #a6edff; font-size: 12px; font-weight: 900; letter-spacing: .08em; }
+.assignment-editor-modal .modal-header h3,
+.id-correction-modal .modal-header h3 { color: #fff; font-size: clamp(24px, 3vw, 28px); line-height: 1.2; margin: 7px 0 0; }
+.id-correction-modal .modal-header p { margin: 8px 0 0; color: #d5e8ff; font-size: 14px; line-height: 1.5; }
+.assignment-editor-modal .close-action,
+.id-correction-modal .close-action { flex: 0 0 40px; background: #244a78; color: #fff; border-color: #90afd5; }
+.assignment-editor-modal .close-action:hover,
+.id-correction-modal .close-action:hover { background: #355e91; }
+.assignment-editor-modal .modal-actions,
+.id-correction-modal .modal-actions {
+  position: sticky; bottom: 0; z-index: 35;
+  padding: 16px 24px; border-top: 1px solid #d7e4f8; background: #f8fbff;
+}
+.assignment-editor-modal .modal-actions button,
+.id-correction-modal .modal-actions button { min-height: 44px; font-weight: 900; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; width: auto; }
+.assignment-editor-modal > .feedback { margin: 0 24px 16px; }
+.assignment-editor-modal .assignment-form {
+  padding: 22px 24px; gap: 16px 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; align-items: start;
+}
+.assignment-editor-modal .assignment-form > .coordination-edit-notice { order: 0; }
+.assignment-editor-modal .assignment-form > .edit-moodle-identity { order: 1; }
+.assignment-editor-modal .assignment-form > .special-type-controls { order: 2; grid-column: 1 / -1; }
+.assignment-editor-modal .assignment-form > .subject-field { order: 3; grid-column: auto; }
+.assignment-editor-modal .assignment-form > .teacher-field { order: 4; grid-column: auto; }
+.assignment-editor-modal .assignment-form > .program-field { order: 5; grid-column: auto; }
+.assignment-editor-modal .assignment-form > .group-field { order: 6; grid-column: auto; }
+.assignment-editor-modal .assignment-form > .special-enrollments-field { order: 7; grid-column: 1 / -1; max-width: 34rem; }
+.assignment-editor-modal .assignment-form > .assignment-state-row { order: 8; grid-column: 1 / -1; }
+.assignment-editor-modal .assignment-form > .shared-picker-field { order: 9; grid-column: 1 / -1; }
+.assignment-editor-modal .assignment-form > .assignment-details { order: 10; grid-column: 1 / -1; }
+.assignment-editor-modal .fixed-status-field { display: none; }
+.edit-moodle-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; justify-items: center; gap: 14px 20px; }
+.editor-id-control { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.editor-id-control > label { display: grid; grid-template-columns: max-content minmax(0, 18ch); align-items: center; gap: 0; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.editor-id-control > label > span { white-space: nowrap; }
+.edit-moodle-identity input[readonly] { width: 18ch; max-width: 100%; border-left: 0; border-radius: 0 7px 7px 0; background: #f4f7fb; }
+.editor-id-control:has(.warning-id-action) input[readonly] { border-radius: 0; }
+.edit-moodle-identity > small, .edit-moodle-identity > spai-r03-operation-notice { grid-column: 1 / -1; justify-self: stretch; }
+.edit-id-notice { color: #294866; }
+.editor-assignment-state { display: flex; align-items: center; gap: 0; min-width: 0; max-width: 100%; }
+.editor-id-control > label > span,
+.editor-assignment-state > span { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 10px; border: 1px solid #103b7c; border-radius: 0; background: #103b7c; color: #fff; white-space: nowrap; }
+.editor-id-control > label > span { border-radius: 7px 0 0 7px; }
+.editor-assignment-state > span { border-radius: 7px 0 0 7px; }
+.editor-assignment-state .status-badge { min-height: 44px; display: inline-flex; align-items: center; border: 1px solid #bfd2f0; border-left: 0; border-radius: 0 7px 7px 0; font-size: 13px; letter-spacing: 0; }
+.assignment-editor-modal .warning-id-action {
+  position: relative; flex: 0 0 44px; width: 44px; min-height: 44px; max-width: 44px; padding: 0; border-radius: 0 7px 7px 0; border-left: 0;
+  background: #fff3bf; border: 1px solid #d59b19; color: #704800;
+  font-size: 14px; font-weight: 900; letter-spacing: .03em;
+}
+.assignment-editor-modal .warning-id-action:hover:not(:disabled) { background: #ffe795; border-color: #ad7600; }
+.assignment-editor-modal .warning-id-action:disabled { background: #f3f1e8; color: #80786a; border-color: #d5cfbf; }
+.assignment-editor-modal .correction-icon-tooltip { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 40; width: max-content; padding: 7px 10px; border-radius: 6px; background: #0b1f4b; color: #fff; font-size: 12px; font-weight: 600; line-height: 1.4; letter-spacing: 0; text-transform: none; visibility: hidden; opacity: 0; pointer-events: none; }
+.warning-id-action:hover .correction-icon-tooltip, .warning-id-action:focus-visible .correction-icon-tooltip { visibility: visible; opacity: 1; }
+.warning-id-action svg, .id-correction-consequence > svg, .id-change-direction {
+  width: 21px; height: 21px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+}
+.assignment-editor-modal .assignment-state-row.edit-sharing-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; }
+.assignment-editor-modal .assignment-form > .editor-sharing-section { display: grid; grid-column: 1 / -1; order: 8; grid-template-columns: max-content minmax(0, 1fr); gap: 14px 20px; align-items: end; min-width: 0; }
+.assignment-editor-modal .editor-sharing-section.has-shared-groups { padding: 14px; border: 1px solid #c9d9ef; border-radius: 8px; background: #f8fbff; }
+.assignment-editor-modal .editor-sharing-section .shared-picker-field { display: contents; }
+.assignment-editor-modal .editor-sharing-section .share-group-summary { grid-column: 1 / -1; order: 0; }
+.assignment-editor-modal .editor-sharing-section .edit-sharing-controls { grid-column: 1; order: 1; }
+.assignment-editor-modal .editor-sharing-section .share-group-search { grid-column: 2; order: 2; }
+.assignment-editor-modal .editor-sharing-section .share-group-options { grid-column: 1 / -1; order: 3; }
+.assignment-editor-modal .shared-count-field { width: 9rem; max-width: 100%; }
+.assignment-editor-modal .share-group-panel { margin: 0; }
+.assignment-editor-modal .share-group-search { max-width: 34rem; }
+.assignment-editor-modal .share-group-options { display: flex; flex-wrap: wrap; align-items: start; gap: 10px; }
+.assignment-editor-modal .share-group-option { flex: 0 1 26rem; min-width: 0; max-width: 100%; }
+.assignment-editor-modal .details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.assignment-editor-modal .details-grid textarea { min-height: 72px; height: 72px; }
+.assignment-editor-modal .assignment-form.english-mode-form { grid-template-columns: minmax(0, 220px) minmax(0, 260px) minmax(0, 1fr); }
+.assignment-editor-modal .english-mode-form > .program-field { grid-column: 1; order: 3; }
+.assignment-editor-modal .english-mode-form > .english-modality-field { grid-column: 2; order: 4; }
+.assignment-editor-modal .english-mode-form > .english-subject-field { grid-column: 3; order: 5; }
+.assignment-editor-modal .english-mode-form > .teacher-field { grid-column: 1 / 3; order: 6; }
+.assignment-editor-modal .english-mode-form > .english-group-field { grid-column: 3; order: 7; }
+.assignment-editor-modal .english-mode-form > .special-enrollments-field { grid-column: 1 / 3; order: 8; }
+
+.assignment-form.id-correction-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 22px 24px; }
+.id-correction-summary { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid #d7e4f8; border-left: 3px solid #2ec4db; border-radius: 8px; background: #f8fbff; overflow-wrap: anywhere; }
+.id-correction-summary strong { color: #0b1f4b; font-size: 16px; line-height: 1.4; }
+.id-correction-summary p { margin: 0; color: #294866; font-size: 14px; }
+.id-correction-summary small { color: #40577a; font-size: 13px; }
+.id-change-fields { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); gap: 12px; align-items: end; }
+.id-change-direction { color: #526c94; margin-bottom: 11px; }
+.id-correction-form .id-correction-reason textarea { height: 84px; min-height: 84px; }
+.id-correction-preview { display: grid; gap: 7px; padding: 12px 14px; border: 1px solid #bad6f6; border-radius: 8px; background: #f0f6ff; overflow-wrap: anywhere; }
+.id-correction-preview strong { font-size: 15px; color: #0b367a; }
+.id-correction-consequence { display: flex; gap: 10px; padding: 14px; background: #f3f8ff; border: 1px solid #c8dbf4; border-radius: 8px; color: #294866; }
+.id-correction-consequence strong { font-size: 14px; }
+.id-correction-consequence p { margin: 5px 0 0; font-size: 14px; line-height: 1.55; }
+.id-correction-consequence.moodle-adjustment-required { background: #fff8dd; border-color: #edce76; color: #704800; }
+.id-correction-form .feedback { margin: 0; }
+.id-follow-up-link { display: inline-block; max-width: 100%; border: 1px solid #e6ce89; text-align: center; text-decoration: underline; text-underline-offset: 2px; font-size: 12px; line-height: 1.3; font-weight: 700; overflow-wrap: normal; word-break: normal; }
+.id-follow-up-link:hover { background: #ffe9a6; border-color: #b88619; text-decoration: underline; }
+.id-follow-up-link:focus-visible, .warning-id-action:focus-visible { outline: 3px solid #1681be; outline-offset: 3px; }
+@media (max-width: 740px) {
+  .modal-panel.assignment-editor-modal, .modal-panel.id-correction-modal { max-height: calc(100dvh - 32px); }
+  .assignment-editor-modal .modal-header, .id-correction-modal .modal-header { padding: 18px; }
+  .assignment-editor-modal .assignment-form, .assignment-form.id-correction-form { padding: 18px; }
+  .assignment-editor-modal .assignment-form, .assignment-editor-modal .assignment-form.english-mode-form { grid-template-columns: minmax(0, 1fr); }
+  .assignment-editor-modal .english-mode-form > :is(.program-field, .english-modality-field, .english-subject-field, .teacher-field, .english-group-field, .special-enrollments-field) { grid-column: 1 / -1; }
+  .assignment-editor-modal .modal-actions, .id-correction-modal .modal-actions { padding: 14px 18px; }
+  .assignment-editor-modal .details-grid { grid-template-columns: minmax(0, 1fr); }
+  .assignment-editor-modal .assignment-form > .editor-sharing-section { grid-template-columns: minmax(0, 1fr); }
+  .assignment-editor-modal .editor-sharing-section .share-group-search { grid-column: 1; }
+  .edit-moodle-identity { grid-template-columns: minmax(0, 1fr); }
+  .assignment-editor-modal .correction-icon-tooltip { left: auto; right: 0; transform: none; }
+}
+@media (max-width: 480px) {
+  .id-change-fields { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .id-change-direction { justify-self: center; transform: rotate(90deg); margin: 0; }
+  .editor-assignment-state > span { padding-inline: 8px; }
+  .editor-assignment-state .status-badge { min-width: 0; font-size: 12px; white-space: normal; line-height: 1.2; }
+  .assignment-editor-modal .modal-actions, .id-correction-modal .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .assignment-editor-modal .modal-actions button, .id-correction-modal .modal-actions button { width: 100%; min-width: 0; padding: 9px 7px; font-size: 12px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+}
+.r04-request-backdrop {
+  position: fixed; inset: 0; z-index: 2200; display: grid; place-items: center;
+  box-sizing: border-box; padding: 16px; background: #071731a6;
+}
+.r04-request-dialog {
+  display: flex; flex-direction: column; width: min(100%, 38rem);
+  max-height: calc(100dvh - 32px); overflow: hidden;
+  border: 1px solid #d4e2fa; border-radius: 16px; color: #112c54;
+  background: white; box-shadow: 0 22px 55px #06122b55;
+}
+.r04-request-header {
+  padding: 16px 22px; border-left: 4px solid #33badb;
+  background: linear-gradient(100deg, #0c204e, #123e83); color: white;
+}
+.r04-request-header > span, .r04-request-identity dt {
+  font-size: .71rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase;
+}
+.r04-request-header > span { color: #bde6ff; }
+.r04-request-header h2 { margin: 4px 0 0; font-size: clamp(1.15rem, 4vw, 1.5rem); line-height: 1.2; }
+.r04-request-body { display: grid; gap: 14px; min-height: 0; overflow-y: auto; padding: 18px 22px; }
+.r04-request-identity {
+  min-width: 0; padding: 12px 14px; border: 1px solid #dbe7f9; border-radius: 10px; background: #f6f9ff;
+}
+.r04-request-subject {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+}
+.r04-request-subject > strong, .r04-request-identity dd { overflow-wrap: anywhere; min-width: 0; }
+.r04-request-identity dl {
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 8px 12px; margin: 9px 0 0;
+}
+.r04-request-identity dt { margin-bottom: 3px; color: #526786; }
+.r04-request-identity dd { margin: 0; font-size: .84rem; font-weight: 600; }
+.r04-request-impact {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 9px; align-items: start;
+  padding: 10px 12px; border: 1px solid #f0d89a; border-radius: 8px;
+  background: #fff8e5; color: #694700; font-size: .84rem; line-height: 1.35;
+}
+.r04-request-impact svg { width: 18px; height: 18px; }
+.r04-request-impact p { margin: 2px 0 0; }
+.r04-request-reason { display: grid; gap: 6px; font-size: .88rem; font-weight: 700; }
+.r04-request-required { margin-left: 5px; color: #526786; font-size: .75rem; font-weight: 600; }
+.r04-request-dialog textarea {
+  display: block; box-sizing: border-box; width: 100%; min-height: 72px; resize: vertical;
+  padding: 9px 11px; border: 1px solid #bdd0f4; border-radius: 8px;
+  font: inherit; font-weight: 400; color: #112c54; background: #fff;
+}
+.r04-request-actions, .r04-request-retry { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.r04-request-actions { padding: 12px 22px; border-top: 1px solid #dbe7f9; background: #f6f9ff; }
+.r04-request-dialog button {
+  padding: 9px 12px; border: 1px solid #bdd0f4; border-radius: 8px; background: white;
+  color: #173b83; font: inherit; font-size: .84rem; font-weight: 750;
+}
+.r04-request-dialog .r04-request-primary { border-color: #214690; background: #214690; color: white; }
+.r04-request-dialog button:disabled { border-color: #d5e1f4; background: #eaf0fa; color: #526786; cursor: not-allowed; }
+.r04-request-dialog :is(button, textarea, input):focus-visible { outline: 2px solid #1681be; outline-offset: 2px; }
+.r04-request-error { margin: 0; color: #a6002d; overflow-wrap: anywhere; }
+.pending-deletion-row { background:#f4f6fa; }
+.pending-deletion-row .moodle-id { color:#536b8c; }
+.pending-deletion-note { display:block; max-width:190px; margin:6px auto 0; color:#7b5b15; font-size:11px; font-weight:700; line-height:1.4; }
+.assignment-deletion-guidance { display:block; max-width:190px; margin-top:6px; color:#36557c; font-size:11px; line-height:1.4; }
+.pending-deletion-row .icon-row-action:disabled { color:#91a0b7; background:#eef1f6; border-color:#dce3ee; opacity:1; cursor:not-allowed; }
+.r04-request-dialog .r04-loaded-confirm { display: flex; gap: 8px; align-items: center; font-size: .84rem; }
+.r04-loaded-confirm input { accent-color: #164eda; flex: none; }
+@media (max-width: 480px) {
+  .r04-request-header, .r04-request-body, .r04-request-actions { padding-inline: 14px; }
+  .r04-request-identity dl { grid-template-columns: minmax(0, 1fr); }
+  .r04-request-actions button { flex: 1 1 auto; }
 }

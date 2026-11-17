@@ -1,3 +1,54 @@
+<spai-r03-operation-notice queryKey="asignaciones" [refreshQuery]="refreshR03Query" />
+@if (templateOperations.journalError()) {
+  <p class="feedback has-errors" role="alert">No se pudo recuperar un intento de plantilla; solicita revisión antes de intentar otro.</p>
+}
+@if (templateOperations.pending(); as pendingTemplate) {
+  <div class="feedback has-errors" role="status">Hay una operación de plantilla pendiente de aclarar. Folio: {{ pendingTemplate.command.operationId }}
+    <button type="button" class="secondary-action" [disabled]="templateOperations.busy()" (click)="retryTemplateOperation()">Reintentar el mismo intento</button>
+  </div>
+}
+@if (categoryOperations.journalError()) {
+  <p class="feedback has-errors" role="alert">No se pudo recuperar una operación de categoría; solicita revisión antes de intentar otra.</p>
+}
+@if (categoryOperations.pending(); as pendingCategory) {
+  <div class="feedback has-errors" role="status">
+    <p>Hay una operación de categoría pendiente de aclarar. Folio: {{ pendingCategory.command.operationId }}</p>
+    <button type="button" class="secondary-action" [disabled]="categoryOperations.busy()" (click)="retryCategoryOperation()">Reintentar el mismo intento</button>
+  </div>
+}
+@if (canManageCategories()) {
+  @if (categoryBatch.error()) {
+    <p class="feedback has-errors" role="alert">{{ categoryBatch.error() }}
+      <button type="button" [disabled]="categoryBatch.loading()" (click)="refreshCategoryBatches()">Reintentar consulta</button>
+    </p>
+  }
+  @if (categoryBatch.batches().length) {
+    <section class="feedback" aria-label="Lotes de categorías">
+      <strong>Lotes de categorías</strong>
+      @for (item of categoryBatch.batches(); track item.batchId) {
+        <div>Folio {{ item.batchId }} · {{ categoryBatchLabel(item.state) }} · validadas {{ item.validated }}/{{ item.total }} · confirmadas {{ item.next }}/{{ item.total }}
+          @if (item.failure; as failure) { <span> · Fila {{ item.rows[failure.index].rowNumber }}: {{ failure.message }}</span> }
+          @if (item.state === 'VALIDANDO' || item.state === 'LISTO' || item.state === 'EJECUTANDO') {
+            <button type="button" [disabled]="categoryBatch.busy() || categoryBatch.loading()" (click)="resumeCategoryBatch(item.batchId)">Reanudar lote</button>
+          }
+        </div>
+      }
+    </section>
+  }
+}
+@if(batch.items().length){
+  <section class="r03-batch-results" aria-label="Resultado individual del lote">
+    <h3>Resultado del lote</h3>
+    <p>Cada asignación se confirma por separado. Continuar envía únicamente las no intentadas; no repite las confirmadas ni las rechazadas.</p>
+    <div class="table-wrap"><table><thead><tr><th>Asignación</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>
+      @for(item of batch.items();track item.command.operationId){<tr>
+        <td>{{item.label}}<small>{{item.command.operationId}}</small></td>
+        <td>{{batch.label(item.state)}}</td><td>{{item.detail}}</td>
+      </tr>}
+    </tbody></table></div>
+    <button class="secondary-action" type="button" [disabled]="!batch.canContinue()" (click)="continueUnattemptedBatch()">Continuar no intentadas</button>
+  </section>
+}
 <section class="moodle-shell">
   @if (formMessage) {
     <div class="feedback" [class.has-errors]="formMessageType === 'error'">
@@ -87,7 +138,7 @@
               <path class="upload-arrow" d="M34 45V35h-5l9-9 9 9h-5v10z"></path>
             </svg>
             <span class="icon-action-label">Cargar archivo</span>
-            <input type="file" accept=".csv,text/csv" (change)="importCategoriesCsv($event)" />
+            <input type="file" accept=".csv,text/csv" [disabled]="categoryImportBusy || categoryOperations.busy() || !!categoryOperations.pending() || categoryBatch.busy() || categoryBatch.loading() || !!categoryBatch.error()" (change)="importCategoriesCsv($event)" />
           </label> }
           <button class="secondary-action button-action moodle-csv-action moodle-template-action" type="button" title="Descargar plantilla CSV" (click)="downloadCategoriesTemplate()">
             <svg class="csv-download-icon" viewBox="0 0 48 48" aria-hidden="true">
@@ -284,7 +335,7 @@
             @if (canManageTemplates()) { <label class="secondary-action">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
               <span>Cargar CSV</span>
-              <input type="file" accept=".csv,text/csv" (change)="importTemplatesCsv($event)" />
+              <input type="file" accept=".csv,text/csv" [disabled]="templateCsvBusy" (change)="importTemplatesCsv($event)" />
             </label> }
             <button class="secondary-action button-action" type="button" (click)="downloadTemplatesTemplate()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m0 0 5-5m-5 5-5-5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg>
@@ -313,10 +364,20 @@
             </div>
 
             <div class="csv-preview-actions">
-              <button class="secondary-action button-action" type="button" (click)="cancelTemplateCsvPreview()">Cancelar</button>
-              <button class="primary-action" type="button" (click)="confirmTemplateCsvImport()">Confirmar carga</button>
+              <button class="secondary-action button-action" type="button" [disabled]="templateCsvBusy" (click)="cancelTemplateCsvPreview()">Cancelar</button>
+              <button class="primary-action" type="button" [disabled]="templateCsvBusy" (click)="confirmTemplateCsvImport()">
+                {{ preparedTemplateCatalog ? 'Reemplazar catálogo de plantillas' : 'Verificar lote' }}
+              </button>
             </div>
           </div>
+
+          @if (templateCsvErrors.length) {
+            <div class="feedback has-errors" role="alert">
+              @for (row of templateCsvErrors; track row.rowNumber) {
+                <p>Fila {{ row.rowNumber }}: {{ row.errors.join('; ') }}</p>
+              }
+            </div>
+          }
 
           <div class="csv-preview-table">
             <table>
@@ -595,6 +656,21 @@
           <strong>{{ canExportBatch() ? selectedMoodleAssignmentCount() : '—' }}</strong>
           <span>asignacion(es) seleccionadas para el CSV del ciclo {{ activeCycleCode() }}</span>
         </div>
+        @if(restorationNotice()){
+          <p class="feedback" role="status">{{restorationNotice()}}
+            @if(restorationReadFailed()){
+              <span> No se pudo actualizar la vista.</span>
+              <button class="secondary-action" type="button" (click)="refreshRestorationResult()">Actualizar vista</button>
+            }
+          </p>
+        }
+        @if(restoration.unknown(); as attempt){
+          <div class="feedback" role="status">
+            <p>{{restoration.message() || 'Hay una declaración pendiente de aclarar.'}} Folio: {{attempt.operationId}}</p>
+            <button class="secondary-action" type="button" [disabled]="restoration.busy()" (click)="recoverRestoredCourse(false)">Consultar recibo</button>
+            <button class="secondary-action" type="button" [disabled]="restoration.busy()" (click)="recoverRestoredCourse(true)">Reintentar mismo intento</button>
+          </div>
+        }
 
         <div class="table-wrap batch-table">
           <table>
@@ -605,19 +681,22 @@
                 <th>Materia</th>
                 <th>Docente</th>
                 <th>Grupo</th>
-                <th>Categoria</th>
+                <th>Categoría</th>
                 <th>Plantilla</th>
                 <th>Estado</th>
               </tr>
             </thead>
             <tbody>
               @for (assignment of moodleAssignments(); track assignment.id) {
+                @let restorationPending = assignment.moodleRetirement?.requiresReconciliation;
+                @let idFollowUp = assignment.moodleIdFollowUp;
+                @let otherChanges = hasPendingMoodleUpdate(assignment);
                 <tr>
                   <td data-label="Seleccion">
                     <input
                       type="checkbox"
                       [checked]="isAssignmentSelected(assignment.id)"
-                      [disabled]="!canExportBatch() || (assignment.status === 'EN_CAPTURA' && !canConfirmBatch())"
+                      [disabled]="!canExportBatch() || !!assignment.moodleRetirement?.requiresReconciliation || (assignment.status === 'EN_CAPTURA' && !canConfirmBatch())"
                       (change)="toggleAssignment(assignment.id)"
                       aria-label="Seleccionar asignacion Moodle"
                     />
@@ -626,8 +705,18 @@
                   <td data-label="Materia">
                     <div class="batch-subject-cell">
                       <span>{{ assignment.subjectName }}</span>
-                      @if (requiresPlan2027SubjectCode(assignment)) {
-                        <span class="warning-pill plan-warning-pill">Verificar codigo plan 2027</span>
+                      @if (requiresPlan2027SubjectCode(assignment) || restorationPending || idFollowUp || otherChanges || assignment.estadoConciliacionMoodle === 'ACTUALIZACION_MOODLE_REALIZADA') {
+                        <div class="lot-subject-notes">
+                          @if (requiresPlan2027SubjectCode(assignment)) {
+                            <span class="warning-pill plan-warning-pill">Verificar código plan 2027</span>
+                          }
+                          @if (restorationPending || idFollowUp || otherChanges) {
+                            <button type="button" class="warning-pill plan-warning-pill lot-pending-trigger" aria-haspopup="dialog"
+                              (click)="openPendingChanges(assignment)">Cambios pendientes</button>
+                          } @else if (assignment.estadoConciliacionMoodle === 'ACTUALIZACION_MOODLE_REALIZADA') {
+                            <span class="data-pill plan-warning-pill lot-note-complete">Actualización confirmada</span>
+                          }
+                        </div>
                       }
                     </div>
                   </td>
@@ -676,16 +765,32 @@
                     }
                   </td>
                   <td data-label="Estado">
-                    <select
-                      class="inline-select status-select"
-                      [ngClass]="statusSelectClass(assignment.status)"
-                      [value]="assignment.status"
-                      (change)="updateAssignmentStatus(assignment, $any($event.target).value)"
-                    >
-                      <option value="EN_CAPTURA">En captura</option>
-                      <option value="EN_REVISION">En revision</option>
-                      <option value="CARGADO_MOODLE">Cargado en Moodle</option>
-                    </select>
+                    <div class="lot-state">
+                    @if (restorationPending || assignment.status === 'CARGADO_MOODLE' || assignment.status === 'VALIDADO') {
+                      <span class="status-badge lot-loaded-status">Cargado</span>
+                    } @else {
+                      <select
+                        class="inline-select status-select"
+                        [disabled]="!canConfirmBatch()"
+                        [ngClass]="statusSelectClass(assignment.status)"
+                        [value]="assignment.status"
+                        (change)="updateAssignmentStatus(assignment, $any($event.target).value); $any($event.target).value = assignment.status"
+                        aria-label="Estado de la asignación en Moodle"
+                      >
+                        <option value="EN_CAPTURA" disabled>En captura</option>
+                        <option value="EN_REVISION" [disabled]="assignment.status !== 'EN_CAPTURA'">En revisión</option>
+                        <option value="CARGADO_MOODLE" [disabled]="assignment.status !== 'EN_REVISION'">Cargado</option>
+                      </select>
+                    }
+                      @if (restorationPending && canReconcileRestoration()) {
+                        <button class="secondary-action lot-state-action" type="button" [disabled]="restorationFlowBusy() || !!restoration.unknown()"
+                          (click)="openRestoredCourse(assignment)">Conciliar tras restaurar</button>
+                      } @else if (!restorationPending && otherChanges) {
+                        <button class="secondary-action lot-state-action" type="button" [disabled]="!canConfirmBatch()"
+                          [title]="idFollowUp?.kind === 'ACTUALIZACION' ? 'Confirma otros cambios sin atender el ID Moodle' : 'Confirmar actualización en Moodle'"
+                          (click)="openReconciliation(assignment)">Confirmar actualización</button>
+                      }
+                    </div>
                   </td>
                 </tr>
               } @empty {
@@ -939,4 +1044,124 @@
       }
     </section>
   </div>
+}
+@if(pendingChanges; as item){
+  <dialog #pendingChangesDialog class="r04-restoration-modal lot-pending-dialog" aria-labelledby="lot-pending-title" (cancel)="closePendingChanges($event)">
+    <header class="modal-header">
+      <h3 id="lot-pending-title">Cambios pendientes</h3>
+      <button class="close-action" type="button" aria-label="Cerrar" autofocus (click)="closePendingChanges()">×</button>
+    </header>
+    <div class="r04-restoration-body">
+      <p class="lot-pending-context"><strong>{{item.subjectName}}</strong><span>ID Moodle: {{item.moodleId}}</span></p>
+      <ul class="lot-pending-list">
+        @for(detail of item.details; track detail.label){
+          <li>
+            <div class="lot-pending-detail-heading">
+              <strong>{{detail.label}}</strong>
+              @if(detail.followUp && canViewIdFollowUp()){
+                <button class="lot-pending-link" type="button" aria-haspopup="dialog"
+                  (click)="openIdFollowUp(detail.followUp)">Ver solicitud</button>
+              }
+            </div>
+            @if(detail.note){<span>{{detail.note}}</span>}
+          </li>
+        }
+      </ul>
+    </div>
+  </dialog>
+}
+@if (selectedIdFollowUp(); as target) {
+  <spai-moodle-id-follow-up-dialog [target]="target" [assignmentLabel]="pendingChanges?.subjectName ?? ''"
+    [stillCurrent]="idFollowUpIsCurrent()" (finished)="finishIdFollowUp($event)" />
+}
+@if(restoredCourse; as item){
+    @let updateLabels = restorationUpdateLabels(item);
+    @let saving = restorationFlowBusy();
+    <dialog #restoredCourseDialog class="r04-restoration-modal" aria-labelledby="r04-reconcile-title" (cancel)="closeRestoredCourse($event)">
+      <div class="modal-header">
+        <div><span class="r04-restoration-eyebrow">Moodle · Recuperación</span><h3 id="r04-reconcile-title">Conciliación tras restaurar</h3></div>
+        <button class="close-action" type="button" aria-label="Cerrar" autofocus [disabled]="saving" (click)="closeRestoredCourse()">×</button>
+      </div>
+      <div class="r04-restoration-body">
+        <div class="r04-restoration-context">
+          <strong>{{item.subjectName}}</strong>
+          <span>ID en SPAI: {{item.moodleId}} · {{item.group}} · Versión {{item.revision ?? 0}}</span>
+        </div>
+        <p>SPAI registra tu declaración; no modifica ni verifica Moodle automáticamente.</p>
+        <label class="r03-reconciliation-field"><span>Identificador o referencia del curso en Moodle</span>
+          <input [(ngModel)]="restoredCourseReference" maxlength="200" [disabled]="saving" />
+        </label>
+        <label class="r04-restoration-check">
+          <input type="checkbox" [(ngModel)]="restoredCourseConfirmed" [disabled]="saving" />
+          Confirmo que el curso indicado está disponible y corresponde a esta asignación.
+        </label>
+        @if (updateLabels.length) {
+          <label class="r04-restoration-check r04-restoration-update">
+            <input type="checkbox" [(ngModel)]="restoredCourseUpdateConfirmed" [disabled]="saving"
+              aria-describedby="r04-update-details" />
+            <span>
+              <strong>Confirmo también la actualización en Moodle</strong>
+              <small id="r04-update-details">{{ updateLabels.join(' · ') }}. Marca esta opción sólo si ya aplicaste estos cambios.</small>
+            </span>
+          </label>
+        }
+        @if (item.moodleIdFollowUp) {
+          <p class="r04-restoration-note">El cambio de ID se atiende en su propia solicitud.</p>
+        }
+        <label class="r03-reconciliation-field">
+          <span id="r04-restoration-reason">Motivo obligatorio</span>
+          <textarea aria-labelledby="r04-restoration-reason" [(ngModel)]="restoredCourseReason" rows="3" maxlength="2000" [disabled]="saving"></textarea>
+          @if (restoredCourseUpdateConfirmed) {
+            <small>{{ restoredCourseUpdateReasonLength() > 1000
+              ? 'Reduce el motivo a un máximo de 1000 caracteres para registrar ambas declaraciones.'
+              : 'El mismo motivo quedará en las dos declaraciones.' }}</small>
+          }
+        </label>
+        @if(restoredCourseError){<p class="feedback has-errors" role="alert">{{restoredCourseError}}</p>}
+      </div>
+      <div class="modal-actions">
+        <button class="secondary-action button-action" type="button" [disabled]="saving" (click)="closeRestoredCourse()">Cancelar</button>
+        <button class="primary-action" type="button" (click)="confirmRestoredCourse()"
+          [disabled]="!canSaveRestoredCourse(item)">
+          @switch (restoredCourseStage()) {
+            @case ('reconciling') { Registrando conciliación… }
+            @case ('updating') { Registrando actualización… }
+            @default { {{ restoredCourseUpdateConfirmed ? 'Registrar conciliación y actualización' : 'Registrar declaración' }} }
+          }
+        </button>
+      </div>
+    </dialog>
+}
+@if (reconciliation; as item) {
+  <dialog #moodleUpdateDialog class="r04-restoration-modal moodle-update-dialog" aria-labelledby="r03-reconcile-title" (cancel)="closeReconciliation($event)">
+    <header class="modal-header">
+      <h3 id="r03-reconcile-title">Confirmar actualización Moodle</h3>
+      <button class="close-action" type="button" aria-label="Cerrar" autofocus [disabled]="reconciliationBusy" (click)="closeReconciliation()">×</button>
+    </header>
+    <div class="r04-restoration-body">
+      <p>{{ item.subjectName }} · {{ item.moodleId }} · Versión {{ item.versionConciliacionMoodle }}</p>
+      @if (item.moodleIdFollowUp?.kind === 'ACTUALIZACION') {
+        <p>
+          @if (item.camposPendientesMoodle?.includes('studentEnrollments')) { <strong>Incluye la matrícula.</strong> }
+          Esta acción no atiende el cambio de ID.
+        </p>
+      } @else {
+        <p>Registrarás que actualizaste Moodle para esta versión.</p>
+      }
+      <p>SPAI registra tu declaración; no verifica Moodle automáticamente.</p>
+      <label class="r03-reconciliation-field">
+        <strong>Observación obligatoria</strong>
+        <textarea [(ngModel)]="reconciliationReason" rows="3" [disabled]="reconciliationBusy"></textarea>
+      </label>
+      @if(reconciliationError){<p class="feedback has-errors" role="alert">{{reconciliationError}}</p>}
+    </div>
+    <footer class="modal-actions">
+      <button class="secondary-action button-action" type="button" [disabled]="reconciliationBusy" (click)="closeReconciliation()">Cancelar</button>
+      <button type="button" class="primary-action" [disabled]="reconciliationBusy || !!operations.unknown()" (click)="confirmReconciliation()">Confirmar declaración</button>
+    </footer>
+  </dialog>
+}
+@if (loadDeclarationRows(); as rows) {
+  <spai-moodle-load-declaration [rows]="rows" [busy]="loadDeclarationBusy"
+    (cancel)="closeLoadDeclaration()" (confirm)="confirmLoadDeclaration($event)" />
 }

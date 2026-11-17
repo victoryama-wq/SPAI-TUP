@@ -1,9 +1,12 @@
+import { parseCsvDocument, validateCsvStructure } from '../../../core/utils/csv';
 import { hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, DestroyRef, inject, NgZone } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AuditLogRepository } from '../../../core/data/audit-log.repository';
+import { c05Candidate } from '../../../core/data/c05-catalog.service';
+import { R05TeacherBatchService, TeacherBatch } from '../../../core/data/r05-teacher-batch.service';
 import { SystemNotificationsRepository } from '../../../core/data/system-notifications.repository';
 import { ConfirmationDialogService } from '../../../shared/confirmation/confirmation-dialog.service';
 import {
@@ -35,6 +38,7 @@ interface TeacherPreviewRow {
   operation: 'CREAR' | 'ACTUALIZAR' | 'ERROR';
   payload: UpsertTeacherPayload | null;
   observations: string[];
+  expectedUpdatedAt: string | null;
 }
 
 type TeacherPanel = 'catalog' | 'mine' | 'csv' | 'pending';
@@ -79,6 +83,10 @@ export class TeachersPageComponent {
   private readonly confirmationDialogService = inject(ConfirmationDialogService);
   private readonly cyclesRepository = inject(CyclesRepository);
   private readonly systemRequestsRepository = inject(SystemRequestsRepository);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly zone = inject(NgZone);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly teacherBatches = inject(R05TeacherBatchService);
 
   readonly teachers = this.teachersRepository.teachers;
   readonly activeCycle = this.cyclesRepository.activeCycle;
@@ -213,7 +221,7 @@ export class TeachersPageComponent {
     return this.activeTeacherRecords().filter((teacher) => {
       const teacherCoordinatorIds = teacher.assignedCoordinatorIds ?? [];
       const teacherCoordinatorNames = teacher.assignedCoordinatorNames ?? [];
-      const teacherPrograms = teacher.createdByPrograms.map((program) => program.trim().toUpperCase()).filter(Boolean);
+      const teacherPrograms = (teacher.createdByPrograms ?? []).map((program) => program.trim().toUpperCase()).filter(Boolean);
       const coordinatorsFromTeacher = this.resolveTeacherCoordinators(teacher);
 
       return teacher.createdBy === appUser.id
@@ -232,7 +240,7 @@ export class TeachersPageComponent {
 
   readonly coordinationTeachers = computed(() =>
     this.activeTeacherRecords().filter((teacher) => {
-      return teacher.createdByRole.includes('Acad') || teacher.createdByPrograms.length > 0;
+      return (teacher.createdByRole ?? '').includes('Acad') || (teacher.createdByPrograms ?? []).length > 0;
     }),
   );
 
@@ -444,11 +452,13 @@ export class TeachersPageComponent {
       }));
 
     try {
-      await Promise.all([
+      if(c05Candidate()&&this.canManageTeachers()){
+        await this.teachersRepository.updateCoordinatorAssignments(teacher,selectedCoordinators,this.editForm);
+      }else await Promise.all([
         this.teachersRepository.updateTeacherDetails(teacher, this.editForm),
         ...(this.canManageTeachers() ? [this.teachersRepository.updateCoordinatorAssignments(teacher, selectedCoordinators)] : []),
       ]);
-      this.auditLogRepository.register({
+      if(!c05Candidate()||!this.canManageTeachers())this.auditLogRepository.register({
         module: 'Docentes',
         action: 'DOCENTE_EDITADO',
         description: `Se editaron datos y coordinacion asignada del docente ${teacher.fullName}.`,
@@ -621,6 +631,7 @@ export class TeachersPageComponent {
   }
 
   importCsv(event: Event): void {
+    if (this.csvSaving) return;
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
 
@@ -637,13 +648,16 @@ export class TeachersPageComponent {
     const reader = new FileReader();
 
     reader.onload = () => {
-      const rows = this.parseCsvRows(String(reader.result ?? ''));
-      this.previewRows = this.createPreviewRows(rows);
-
-      if (!this.previewRows.length && !this.csvImportErrors.length) {
-        this.csvImportErrors = ['El CSV no contiene filas para previsualizar.'];
+      try {
+        const rows = this.parseCsvRows(String(reader.result ?? ''));
+        this.previewRows = this.createPreviewRows(rows);
+        if (!this.previewRows.length && !this.csvImportErrors.length) {
+          this.csvImportErrors = ['El CSV no contiene filas para previsualizar.'];
+        }
+      } catch (error) {
+        this.previewRows = [];
+        this.csvImportErrors = [error instanceof Error ? error.message : 'El CSV no tiene formato válido.'];
       }
-
       input.value = '';
     };
 
@@ -655,7 +669,17 @@ export class TeachersPageComponent {
     reader.readAsText(file, 'utf-8');
   }
 
+  csvSaving = false;
   async savePreview(): Promise<void> {
+    if (this.csvSaving) return;
+    this.csvSaving = true;
+    try { await this.savePreviewOnce(); } finally { this.csvSaving = false; this.changeDetector.markForCheck(); }
+  }
+  private async savePreviewOnce(): Promise<void> {
+    if (this.previewRows.some(row => row.payload === null || row.observations.length > 0)) {
+      this.csvImportErrors = ['Corrige las filas observadas antes de guardar el CSV. No se realizó ninguna escritura.'];
+      return;
+    }
     const validRows = this.previewRows
       .filter((row): row is TeacherPreviewRow & { payload: UpsertTeacherPayload } => {
         return row.payload !== null && row.observations.length === 0;
@@ -666,36 +690,37 @@ export class TeachersPageComponent {
       return;
     }
 
-    const validTeachers = validRows.map((row) => row.payload);
-    const createdRows = validRows.filter((row) => row.operation === 'CREAR').length;
-    const updatedRows = validRows.filter((row) => row.operation === 'ACTUALIZAR').length;
-
     try {
-      await this.teachersRepository.importTeachers(validTeachers);
-      this.auditLogRepository.register({
-        module: 'Docentes',
-        action: 'DOCENTES_CSV_IMPORTADO',
-        description: `Se procesaron ${validTeachers.length} docentes desde CSV.`,
-        user: this.currentUserName(),
-        userRole: this.session()?.appUser?.role ?? 'Sin rol',
-        entity: 'docentes',
-        entityId: 'csv',
-        metadata: {
-          validRows: validTeachers.length,
-          createdRows,
-          updatedRows,
-          observedRows: this.observedPreviewCount,
-        },
-      });
-      this.csvImportMessage = `${createdRows} docentes creados y ${updatedRows} actualizados correctamente.`;
-      this.csvImportErrors = [];
-      this.previewRows = [];
+      const batch = await this.teacherBatches.begin(validRows.map(row => ({rowNumber: row.rowNumber, expectedUpdatedAt: row.expectedUpdatedAt,
+        teacher: {moodleUser: row.payload.moodleUser, teacherCode: row.payload.teacherCode ?? '', fullName: row.payload.fullName,
+          status: row.payload.status, email: row.payload.email ?? '', paymentType: row.payload.paymentType ?? '',
+          category: row.payload.category ?? '', phone: row.payload.phone ?? '', location: row.payload.location ?? '',
+          notes: row.payload.notes ?? '', coordinatorIds: row.payload.assignedCoordinatorIds ?? []}})));
+      const result = await this.teacherBatches.run(batch.batchId);
+      if (!this.destroyRef.destroyed) this.zone.run(() => { this.previewRows = []; this.showTeacherBatchResult(result); this.changeDetector.detectChanges(); });
     } catch (error) {
-      this.csvImportErrors = [`No se pudieron guardar los docentes. ${this.errorMessage(error)}`];
+      if (!this.destroyRef.destroyed) this.zone.run(() => { this.csvImportErrors = [`No se confirmó el lote. Consulta los lotes antes de reintentar. ${this.errorMessage(error)}`]; this.changeDetector.detectChanges(); });
     }
   }
 
+  async resumeTeacherBatch(batchId: string): Promise<void> {
+    try { const result = await this.teacherBatches.run(batchId); if (!this.destroyRef.destroyed) this.zone.run(() => { this.showTeacherBatchResult(result); this.changeDetector.detectChanges(); }); }
+    catch (error) { if (!this.destroyRef.destroyed) this.zone.run(() => { this.csvImportErrors = [`No se confirmó el avance. Consulta los lotes antes de reintentar. ${this.errorMessage(error)}`]; this.changeDetector.detectChanges(); }); }
+    finally { this.changeDetector.markForCheck(); }
+  }
+
+  private showTeacherBatchResult(batch: TeacherBatch): void {
+    if (batch.state === 'COMPLETADO') {
+      this.csvImportErrors = []; this.csvImportMessage = `${batch.next} docentes procesados correctamente.`; return;
+    }
+    const confirmed = batch.rows.slice(0, batch.next).map(row => row.rowNumber).join(', ') || 'ninguna';
+    const pending = batch.rows.slice(batch.next).map(row => row.rowNumber).join(', ') || 'ninguna';
+    this.csvImportMessage = '';
+    this.csvImportErrors = [`Lote ${batch.batchId} detenido. Filas confirmadas: ${confirmed}. Filas pendientes: ${pending}. ${batch.failure?.message ?? ''}`];
+  }
+
   cancelPreview(): void {
+    if (this.csvSaving) return;
     this.previewRows = [];
     this.csvImportMessage = '';
     this.csvImportErrors = [];
@@ -751,7 +776,7 @@ export class TeachersPageComponent {
 
     try {
       await this.teachersRepository.updateCoordinatorAssignments(teacher, selectedCoordinators);
-      this.auditLogRepository.register({
+      if(!c05Candidate())this.auditLogRepository.register({
         module: 'Docentes',
         action: 'DOCENTE_COORDINACION_ASIGNADA',
         description: `Se actualizo la coordinacion asignada al docente ${teacher.fullName}.`,
@@ -815,13 +840,13 @@ export class TeachersPageComponent {
       return;
     }
 
-    const releasesMoodleUser = this.canDeleteOwnPendingNewTeacher(teacher);
+    const logical=c05Candidate(),releasesMoodleUser = !logical&&this.canDeleteOwnPendingNewTeacher(teacher);
     const confirmed = await this.confirmationDialogService.confirm({
-      title: 'Eliminar docente',
-      message: releasesMoodleUser
+      title: logical?'Retirar alta docente':'Eliminar docente',
+      message: logical?`Retirar el alta de ${teacher.fullName}? El registro y su identificador se conservan; no se modifica Moodle.`:releasesMoodleUser
         ? `Eliminar la solicitud de ${teacher.fullName}? El usuario Moodle ${teacher.moodleUser} quedara disponible para el siguiente docente nuevo.`
         : `Eliminar a ${teacher.fullName}? Esta accion quitara el registro del catalogo de docentes.`,
-      confirmLabel: 'Eliminar',
+      confirmLabel: logical?'Retirar alta':'Eliminar',
       tone: 'danger',
     });
 
@@ -833,7 +858,7 @@ export class TeachersPageComponent {
 
     try {
       const result = await this.teachersRepository.deleteTeacher(teacher, actor);
-      this.auditLogRepository.register({
+      if(!c05Candidate())this.auditLogRepository.register({
         module: 'Docentes',
         action: 'DOCENTE_ELIMINADO',
         description: `Se elimino el docente ${teacher.fullName}.`,
@@ -848,7 +873,7 @@ export class TeachersPageComponent {
           releasedMoodleNumber: result.releasedMoodleNumber ?? '',
         },
       });
-      this.formMessage = result.releasedMoodleUser
+      this.formMessage = logical?`Alta de ${teacher.fullName} retirada. Se conservó el identificador.`:result.releasedMoodleUser
         ? `Docente ${teacher.fullName} eliminado correctamente. El usuario Moodle ${teacher.moodleUser} queda disponible nuevamente.`
         : `Docente ${teacher.fullName} eliminado correctamente.`;
       this.formErrors = [];
@@ -859,6 +884,11 @@ export class TeachersPageComponent {
 
   canDeleteTeacher(teacher: Teacher): boolean {
     if (!this.academicCapture()) return false;
+    if(c05Candidate()){
+      const session=this.session();
+      return ['COORDINACION_ACADEMICA','ALTA_DOCENTES'].includes(session?.appUser?.baseRole||'')
+        && teacher.createdBy===session?.authUid && !teacher.deletedAt && this.canDeleteOwnPendingNewTeacher(teacher);
+    }
     return (this.canManageTeachers() && teacher.status === 'INACTIVO')
       || this.canDeleteOwnPendingNewTeacher(teacher);
   }
@@ -941,7 +971,7 @@ export class TeachersPageComponent {
       })
       .map((teacher) => [
         this.teacherCoordinatorNames(teacher),
-        teacher.createdByPrograms.length ? teacher.createdByPrograms.join('; ') : 'Sin programas asignados',
+        teacher.createdByPrograms?.length ? teacher.createdByPrograms.join('; ') : 'Sin programas asignados',
         teacher.fullName,
         teacher.moodleUser,
         teacher.email || '',
@@ -1196,6 +1226,7 @@ export class TeachersPageComponent {
   }
 
   statusLabel(status: TeacherStatus): string {
+    if (!status) return 'Sin registrar';
     if (status === 'VALIDADO') {
       return 'Activo';
     }
@@ -1208,6 +1239,7 @@ export class TeachersPageComponent {
   }
 
   teacherStatusLabel(teacher: Teacher): string {
+    if (!teacher.status) return 'Sin registrar';
     if (teacher.status === 'INACTIVO') {
       return 'Inactivo';
     }
@@ -1417,7 +1449,7 @@ export class TeachersPageComponent {
         teacher.origin,
         teacher.createdByName,
         teacher.createdByRole,
-        teacher.createdByPrograms.join(' '),
+        (teacher.createdByPrograms ?? []).join(' '),
         (teacher.assignedCoordinatorNames ?? []).join(' '),
       ].join(' '));
       const matchesSearch = !query || searchableText.includes(query);
@@ -1470,19 +1502,7 @@ export class TeachersPageComponent {
       );
       const notes = this.getCsvValue(row, headerIndex, 'observaciones');
 
-      if (
-        !teacherCode
-        && !fullName
-        && !moodleUser
-        && !statusText
-        && !email
-        && !paymentTypeText
-        && !categoryText
-        && !phone
-        && !locationText
-        && !coordinators.length
-        && !notes
-      ) {
+      if (!row.some(value => value.trim())) {
         return [];
       }
 
@@ -1499,6 +1519,7 @@ export class TeachersPageComponent {
           phone,
           locationText,
           coordinators,
+          coordinatorProvided: headerIndex.has('coordinador_responsable'),
           notes,
           fileMoodleUsers,
           existingTeachersByMoodleUser,
@@ -1521,6 +1542,7 @@ export class TeachersPageComponent {
     phone: string;
     locationText: string;
     coordinators: string[];
+    coordinatorProvided: boolean;
     notes: string;
     fileMoodleUsers: Set<string>;
     existingTeachersByMoodleUser: Map<string, Teacher>;
@@ -1600,6 +1622,7 @@ export class TeachersPageComponent {
       coordinators: context.coordinators,
       notes: context.notes,
       operation: observations.length ? 'ERROR' : operation,
+      expectedUpdatedAt: existingTeacher ? (existingTeacher.updatedAt || '') : null,
       payload: (context.fullName || existingTeacher) && normalizedMoodleUser && status
         ? {
             teacherCode: context.teacherCode || existingTeacher?.teacherCode,
@@ -1616,8 +1639,8 @@ export class TeachersPageComponent {
             createdByPrograms: coordinatorAssignments.length
               ? Array.from(new Set(coordinatorAssignments.flatMap((coordinator) => coordinator.assignedPrograms)))
               : context.actor.createdByPrograms,
-            assignedCoordinatorIds: coordinatorAssignments.map((coordinator) => coordinator.id),
-            assignedCoordinatorNames: coordinatorAssignments.map((coordinator) => coordinator.name),
+            assignedCoordinatorIds: context.coordinatorProvided ? coordinatorAssignments.map((coordinator) => coordinator.id) : existingTeacher?.assignedCoordinatorIds ?? [],
+            assignedCoordinatorNames: context.coordinatorProvided ? coordinatorAssignments.map((coordinator) => coordinator.name) : existingTeacher?.assignedCoordinatorNames ?? [],
             importId: context.importId,
             createdBy: context.actor.createdBy,
             createdByName: context.actor.createdByName,
@@ -1678,6 +1701,7 @@ export class TeachersPageComponent {
       }),
       this.systemRequestsRepository.createRequest({
         type: 'DOCENTE_NUEVO',
+        teacherId:normalizedMoodleUser,
         title: 'Validar docente nuevo',
         detail: `Validar docente ${teacherName} con usuario Moodle ${normalizedMoodleUser}.${emailDetail}`,
         cycle,
@@ -1739,54 +1763,20 @@ export class TeachersPageComponent {
   }
 
   private parseCsvRows(content: string): string[][] {
-    const rows: string[][] = [];
-    let currentValue = '';
-    let currentRow: string[] = [];
-    let insideQuotes = false;
-
-    for (let index = 0; index < content.length; index++) {
-      const char = content[index];
-      const nextChar = content[index + 1];
-
-      if (char === '"' && insideQuotes && nextChar === '"') {
-        currentValue += '"';
-        index++;
-      } else if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === ',' && !insideQuotes) {
-        currentRow.push(currentValue.trim());
-        currentValue = '';
-      } else if ((char === '\n' || char === '\r') && !insideQuotes) {
-        if (char === '\r' && nextChar === '\n') {
-          index++;
-        }
-        currentRow.push(currentValue.trim());
-        if (currentRow.some((value) => value.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        currentValue = '';
-      } else {
-        currentValue += char;
-      }
-    }
-
-    currentRow.push(currentValue.trim());
-    if (currentRow.some((value) => value.length > 0)) {
-      rows.push(currentRow);
-    }
-
-    return rows;
+    const rows = parseCsvDocument(content); validateCsvStructure(rows, value => this.normalizeCsvHeader(value)); return rows;
   }
 
   private normalizeCsvHeader(header: string): string {
-    return header
+    const normalized = header
       .trim()
       .replace(/^\uFEFF/, '')
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/\s+/g, '_');
+    const aliases: Record<string, string> = {pago:'tipo_pago',forma_pago:'tipo_pago',categoria_docente:'categoria',
+      telefono_docente:'telefono',celular:'telefono',ubicacion_docente:'ubicacion',modalidad_docente:'ubicacion',coordinadores:'coordinador_responsable'};
+    return aliases[normalized] ?? normalized;
   }
 
   private getCsvValue(row: string[], headerIndex: Map<string, number>, header: string): string {
@@ -1950,7 +1940,7 @@ export class TeachersPageComponent {
       );
     }
 
-    const teacherPrograms = new Set(teacher.createdByPrograms.map((program) => program.trim().toUpperCase()));
+    const teacherPrograms = new Set((teacher.createdByPrograms ?? []).map((program) => program.trim().toUpperCase()));
 
     return this.academicCoordinatorOptions()
       .filter((coordinator) => coordinator.assignedPrograms.some((program) => teacherPrograms.has(program)))
@@ -2060,7 +2050,8 @@ export class TeachersPageComponent {
     return error instanceof Error ? error.message : 'Intentalo de nuevo.';
   }
 
-  private escapeCsvValue(value: string): string {
-    return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  private escapeCsvValue(value: unknown): string {
+    const text=String(value ?? '');
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 }

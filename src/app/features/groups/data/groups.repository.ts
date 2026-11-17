@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { orderBy } from 'firebase/firestore';
 import { FirestoreRepository } from '../../../core/data/firestore.repository';
 import { FIREBASE_DB } from '../../../core/firebase/firebase.tokens';
+import { C05CatalogService,c05Candidate } from '../../../core/data/c05-catalog.service';
 
 export type GroupModality = 'Escolarizado' | 'Ejecutivo' | 'Virtual' | 'No identificada';
 export type GroupShift = 'Matutino' | 'Vespertino' | 'Nocturno' | 'No identificado';
@@ -40,6 +41,7 @@ export const GROUPS_COLLECTION = 'grupos';
 
 @Injectable({ providedIn: 'root' })
 export class GroupsRepository extends FirestoreRepository<AcademicGroup> {
+  private readonly c05 = inject(C05CatalogService);
   readonly groups = this.items;
 
   constructor() {
@@ -71,11 +73,17 @@ export class GroupsRepository extends FirestoreRepository<AcademicGroup> {
     await Promise.all(groups.map((group) => this.upsertGroup(group)));
   }
 
-  deleteGroup(id: string): Promise<void> {
+  async deleteGroup(id: string, expected?: AcademicGroup): Promise<void> {
+    if (c05Candidate()) { if(!expected)throw Error('Vuelve a abrir la confirmación.'); await this.c05.execute('delete','grupos',[expected]); return; }
     return this.deleteDocument(id);
   }
 
   async deleteGroups(ids: string[]): Promise<void> {
+    if (c05Candidate()) {
+      const items=this.groups().filter(row=>ids.includes(row.id));
+      if(items.length!==ids.length) throw Error('Actualiza la lista de grupos.');
+      await this.c05.execute('delete','grupos',items); return;
+    }
     await Promise.all(ids.map((id) => this.deleteGroup(id)));
   }
 

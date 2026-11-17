@@ -1,0 +1,111 @@
+<section class="recovery-shell" [class.recovery-embedded]="embedded()" aria-labelledby="recovery-heading">
+  <header class="recovery-header">
+    <div><span class="eyebrow">BITÁCORA · ARCHIVO PRIVADO</span><h2 id="recovery-heading">Recuperación privada</h2><p>Consulta los registros retirados, sin modificar su historial.</p></div>
+    <div class="recovery-header-controls">
+      <div class="recovery-tabs" role="group" aria-label="Secciones de recuperación privada">
+        @if(canView()){<button type="button" [attr.aria-pressed]="!showCycles()" (click)="chooseTab('assignments')">Asignaciones eliminadas</button>}
+        @if(canQueryCycles()){<button type="button" [attr.aria-pressed]="showCycles()" (click)="chooseTab('cycles')">Ciclos retirados</button>}
+      </div>
+      <div class="header-actions">
+        @if(!embedded() && canAudit()){<a routerLink="/bitacora" class="secondary-action">Volver a Bitácora</a>}
+        @if(canView()&&!showCycles()){<button type="button" class="refresh-action" [disabled]="flow.loading()||flow.busy()" (click)="flow.refresh()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 3M4 16l2 3a7 7 0 0 0 12-2"/></svg>Actualizar papelera</button>}
+      </div>
+    </div>
+  </header>
+  @if(showCycles()){<spai-retired-cycle-query />}
+  @else if(canView()){
+  @if(flow.notice()){<p class="feedback" role="status">{{flow.notice()}}</p>}
+  @if(flow.error()&&!selected()){<p class="feedback error" role="alert">{{flow.error()}}</p>}
+  @if(flow.unknown();as attempt){<div class="feedback warning" role="status"><strong>Operación sin resultado confirmado</strong><p>Operación {{attempt.operationId}}. No prepares otro intento.</p><button type="button" [disabled]="flow.busy()" (click)="query()">Consultar resultado</button><button type="button" [disabled]="flow.busy()" (click)="retry()">Reintentar el mismo intento</button></div>}
+  <div class="filters">
+    <label><span>BUSCAR ASIGNACIÓN</span><input type="search" placeholder="ID Moodle, materia, ciclo o grupo" [ngModel]="search()" (ngModelChange)="search.set($event)"/></label>
+    <label><span>MOSTRAR</span><select [ngModel]="filter()" (ngModelChange)="filter.set($event)"><option value="RECOVERABLE">En papelera</option><option value="RESTORED">Restauradas</option><option value="EXPIRED">Seguimiento tras vencimiento</option><option value="">Todas</option></select></label>
+    <div class="count"><strong>{{flow.ready()?recoverableCount():'—'}}</strong><span>En papelera</span></div>
+  </div>
+  <p class="retention-note">Recuperación: 30 días naturales desde cada baja confirmada. Consultar no amplía el plazo. Restaurar cancela su eliminación pendiente; una nueva baja inicia otros 30 días. Al vencer corresponde la eliminación automática, cuyo resultado debe verificarse. Restaurar no recrea ni modifica el curso en Moodle.</p>
+  @if(flow.loading()){<p class="empty" role="status">Consultando el archivo privado…</p>}
+  @else if(flow.ready()) {
+    <div class="table-frame"><table aria-label="Asignaciones eliminadas"><thead><tr><th>Asignación</th><th>Ciclo y grupo</th><th>Responsable y motivo de baja</th><th>Fecha de baja</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+@for(row of rows();track row.id){<tr><td><strong class="moodle-id">{{row.moodleId}}</strong><span class="secondary-line">{{row.subjectName}}</span></td><td><strong>{{row.cycle}}</strong><span class="secondary-line">{{row.group}}</span></td><td><strong>{{row.deletedByName}}</strong><p class="row-reason">{{row.deletedReason}}</p></td><td>{{row.deletedAt|date:'dd/MM/yyyy · HH:mm':'-0500'}}@if (row.state === 'RESTORED') {
+        <span class="secondary-line">{{ row.restoredAt ? 'Restaurada el ' + (row.restoredAt | date:'dd/MM/yyyy · HH:mm':'-0500') : 'Fecha de restauración no disponible' }}</span>
+      } @else if (row.restoreBefore) {
+        <span class="secondary-line">Recuperable hasta {{row.restoreBefore | date:'dd/MM/yyyy':'-0500'}}</span>
+      }</td><td><span class="state-badge" [class.restored]="row.state==='RESTORED'">{{status(row.state)}}</span>
+      @if(row.retirementStatus){<span class="secondary-line">{{row.retirementStatus==='CONFIRMED'?'Retiro en Moodle confirmado':'Retiro en Moodle pendiente'}}</span>}
+      @if(row.expiration?.state==='BLOCKED'||row.expiration?.state==='FAILED'||row.expiration?.state==='UNCERTAIN'){<span class="secondary-line">{{expirationStatus(row.expiration?.code)}}</span>}
+      </td><td class="actions"><button type="button" class="icon-action" [disabled]="flow.busy()" title="Ver detalle y recuperación" aria-label="Ver detalle de asignación eliminada" (click)="open(row,$event)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12"/><circle cx="12" cy="12" r="3"/></svg></button></td></tr>}
+      @empty{<tr><td colspan="6" class="empty">No hay asignaciones autorizadas que coincidan con esta vista.</td></tr>}
+    </tbody></table></div>
+  }
+  <dialog #recoveryDialog aria-labelledby="recovery-title" class="recovery-dialog" (cancel)="close($event)">
+    <header class="modal-header"><div><span class="eyebrow">RECUPERACIÓN CONTROLADA</span><h2 id="recovery-title">Asignación eliminada</h2></div><button type="button" class="close-action" aria-label="Cerrar recuperación" data-initial-focus [disabled]="flow.busy()" (click)="close()">×</button></header>
+    <div class="modal-body">
+      @if(detailLoading()){<p role="status">Verificando archivo y autorización…</p>}
+      @if(detailError()){<p class="feedback error" role="alert">{{detailError()}}</p>@if(!detail()){<button type="button" (click)="loadDetail(selected()!.id)">Reintentar consulta privada</button>}}
+      @if(detail();as d){
+        <div class="private-detail">
+        <div class="identity-strip">
+          <span>ID MOODLE</span><strong>{{d.record.snapshot.moodleId}}</strong>
+          <span class="state-badge" [class.restored]="d.record.state==='RESTORED'">{{d.record.state==='RECOVERABLE'?'Eliminada en SPAI':status(d.record.state)}}</span>
+        </div>
+        <p class="previous-state"><strong>Estado anterior:</strong> {{status(d.record.snapshot.status)}}</p>
+        @if(d.record.state==='EXPIRED'){<p class="feedback">El contenido recuperable fue eliminado. Se conserva sólo la identidad necesaria para el seguimiento pendiente de Moodle; no permite restaurar la asignación.</p>}
+        <h3>{{selected()?.subjectName}}</h3><p>{{selected()?.cycle}} · {{selected()?.group}} · {{d.record.snapshot.teacherName}}</p>
+        <dl><div><dt>Responsable de la baja</dt><dd>{{d.record.deletedByName}}</dd></div><div><dt>Fecha de baja</dt><dd>{{d.record.deletedAt|date:'dd/MM/yyyy · HH:mm':'-0500'}}</dd></div><div class="wide"><dt>Motivo registrado</dt><dd>{{d.record.deletedReason}}</dd></div><div class="wide"><dt>Grupos compartidos conservados</dt><dd>{{d.record.snapshot.sharedGroups?.join(', ')||'Sin grupos compartidos'}}</dd></div></dl>
+        @if(d.retirement;as retirement){
+          <section class="feedback" aria-label="Seguimiento del retiro en Moodle">
+            <strong>{{retirement.status==='CONFIRMED'?'Retiro en Moodle confirmado':'Retiro en Moodle pendiente'}}</strong>
+            <p>Este seguimiento es independiente de la baja en SPAI. SPAI no elimina ni verifica el curso automáticamente.</p>
+            @if(retirement.declaration;as declaration){
+              <p>{{declaration.actorName}} · {{declaration.at|date:'dd/MM/yyyy · HH:mm':'-0500'}} · {{declaration.simulated?'Declaración simulada':'Declaración del responsable'}}</p>
+              <p>{{declaration.reason}}</p><p>Una restauración en SPAI requiere conciliar el curso antes de mostrarlo como disponible en Moodle.</p>
+            }@else if(d.retirementBlockedReason){
+              <p class="warning">{{d.retirementBlockedReason}}</p>
+            }
+          </section>
+        }
+        @if(d.record.state==='RESTORED'){<p class="feedback">Esta copia ya fue restaurada. La baja original se conserva como antecedente, sin retorno automático a papelera.</p>}
+        @else {
+          @if(canRestore()&&!eligible()){<p class="feedback warning">No es posible restaurar con el ciclo o el plazo actuales. Los históricos permanecen de sólo lectura.</p>}
+          @if(eligible()||canRegisterRetirement()||canDestroyCopy()){
+            <label class="action-field">
+              <span>Elegir acción</span>
+              <select [ngModel]="action()" (ngModelChange)="selectAction($event)" [disabled]="flow.busy()||!!flow.unknown()">
+                <option value="">Selecciona una acción</option>
+                @if(eligible()){<option value="restore">Restaurar en SPAI</option>}
+                @if(canRegisterRetirement()){<option value="retirement">Registrar retiro en Moodle</option>}
+                @if(canDestroyCopy()){<option value="destroy">Eliminar definitivamente esta copia</option>}
+              </select>
+            </label>
+          }@else if(!canRestore()&&!canConfirmRetirement()){<p class="feedback">Tu autorización permite consultar el archivo, no restaurar asignaciones.</p>}
+          @if(action()==='restore'){
+            <div class="warning"><strong>La restauración sólo se realiza en SPAI.</strong><p>No recrea el curso en Moodle ni resuelve conciliaciones pendientes. Conserva el estado anterior y los vínculos.</p></div>
+            <label class="reason-field"><span>MOTIVO DE RESTAURACIÓN</span><textarea aria-label="Motivo de restauración" rows="3" maxlength="2000" [(ngModel)]="reason" [disabled]="flow.busy()||!eligible()||!!flow.unknown()"></textarea></label>
+            <label class="confirm"><input type="checkbox" [(ngModel)]="confirmed" [disabled]="flow.busy()||!eligible()||!!flow.unknown()"/>Confirmo la recuperación en SPAI y entiendo que no modifica Moodle.</label>
+          }@else if(action()==='destroy'){
+            <div class="warning"><strong>Eliminar únicamente esta copia individual</strong><p>@if(!firebaseCustody){Prueba local con datos ficticios. }No podrás restaurarla desde esta copia. No elimina cursos en Moodle, solicitudes, bitácora ni otros respaldos. La eliminación anticipada dentro de los 30 días requiere tu autorización expresa.</p><p>Generación seleccionada: {{d.record.generation}}</p></div>
+            <label class="reason-field"><span>MOTIVO DE ELIMINACIÓN</span><textarea aria-label="Motivo de eliminación de copia" rows="3" maxlength="2000" [(ngModel)]="reason" [disabled]="flow.busy()||!!flow.unknown()"></textarea></label>
+            <label class="confirm"><input type="checkbox" [(ngModel)]="confirmed" [disabled]="flow.busy()||!!flow.unknown()"/>Autorizo eliminar esta copia y esta generación, aunque queden días de conservación.</label>
+          }@else if(action()==='retirement'){
+            <label class="reason-field"><span>MOTIVO DEL RETIRO EN MOODLE</span><textarea rows="2" maxlength="2000" [(ngModel)]="retirementReason" [disabled]="flow.busy()||!!flow.unknown()"></textarea></label>
+            <label class="confirm"><input type="checkbox" [(ngModel)]="retirementConfirmed" [disabled]="flow.busy()||!!flow.unknown()"/>Declaro que el retiro se realizó y que comprobé que ninguna otra asignación utiliza el curso.</label>
+          }
+        }
+        </div>
+      }
+      @if(operationError()){<p class="feedback error" role="alert">{{operationError()}}</p>}
+      @if(flow.unknown()){<div class="feedback warning"><p>Conserva el mismo intento hasta conocer su resultado.</p><button type="button" [disabled]="flow.busy()" (click)="query()">Consultar resultado</button><button type="button" [disabled]="flow.busy()" (click)="retry()">Reintentar el mismo intento</button></div>}
+    </div>
+    <footer class="modal-footer">
+      <button type="button" [disabled]="flow.busy()" (click)="close()">{{action()?'Cancelar':'Cerrar'}}</button>
+      @if(action()==='restore'){
+        <button type="button" class="primary-action" [disabled]="detailChecking()||!eligible()||!confirmed||reason.trim().length<4||flow.busy()||!!flow.unknown()" (click)="restore()">{{flow.busy()?'Restaurando…':'Restaurar asignación'}}</button>
+      }@else if(action()==='destroy'){
+        <button type="button" class="primary-action" [disabled]="detailChecking()||!canDestroyCopy()||!confirmed||reason.trim().length<4||flow.busy()||!!flow.unknown()" (click)="destroyCopy()">{{flow.busy()?'Eliminando…':'Eliminar esta copia'}}</button>
+      }@else if(action()==='retirement'){
+        <button type="button" class="primary-action" [disabled]="detailChecking()||!canRegisterRetirement()||!retirementConfirmed||retirementReason.trim().length<4||flow.busy()||!!flow.unknown()" (click)="confirmRetirement()">{{flow.busy()?'Registrando…':'Registrar declaración de retiro'}}</button>
+      }
+    </footer>
+  </dialog>
+  }
+</section>

@@ -1,3 +1,19 @@
+# Estado actual de SPAI — 17/11/2026
+
+R04 cerrado contractualmente a las **15:38:19 Cancún**, con el alcance de aceptación registrado. Versión institucional del cierre: **r04-csv-responsables-f08f5001b882**, Hosting **f53ca519c5c39ce2**, sobre **r04-coordinado-a049ab06780a**.
+
+Esta rama conserva el código coordinado y la preparación local **r05-preparacion-464d45b7fa11**. R05 permanece abierto: no es una nueva versión desplegada en Firebase. La compilación institucional mantiene las sustituciones `.r04`; los lectores R05 preparados aún no se integran como pantallas adicionales.
+
+- [Versiones exactas y alcance](docs/releases/current-version.json)
+- [R05: pendientes vigentes de C07/C12 y preparación](docs/E2-R05-AVANCE-2026-11-12.md)
+- [Matriz y cierre R04](docs/E2-R04-RECTIFICACION-CONTRACTUAL-2026-11-13.md)
+- [Conformidad original de R04](verification/rectificacion-20261113/aplicacion-coordinada/conformidad-r04-20261117.json)
+- [Validación dirigida de los lectores R05](verification/r05-rebase-20261117/fence-after.json)
+
+La subida a GitHub no modifica Firebase, trabajadores, permisos, datos ni 4225. No ejecutar despliegues globales de Functions ni reemplazar las Rules publicadas por otras variantes. Claves, perfiles exportados, datos operativos y estado Terraform no forman parte de esta copia. Los archivos locales de cuentas previamente versionados se conservan sin incorporar las cuentas del entorno de trabajo actual.
+
+## Documentación inicial conservada
+
 # SPAI TUP
 
 Sistema de Planeacion Academica Institucional del Tecnologico Universitario Playacar.

@@ -76,7 +76,6 @@ export class UsersPageComponent {
   readonly roles: UserRole[] = [
     'Coordinación Académica',
     'Coordinación de Sistemas',
-    'Auxiliar de Sistemas',
   ];
   readonly statuses: UserStatus[] = ['Activo', 'Inactivo'];
   readonly greetingGenders: UserGreetingGender[] = ['Femenino', 'Masculino'];

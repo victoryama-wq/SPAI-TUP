@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createServer} from 'node:net';
+import {mkdir,mkdtemp} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {withFirestoreLab} from '../e2-r04/c05-plan/firestore-lab.mjs';
+const root=resolve(import.meta.dirname,'../..');
+const admin=createRequire(resolve(root,'../SPAI-TUP-R04-RAT04-03-INTEGRACION/functions/package.json'))('firebase-admin');
+const {AuthEmulator}=createRequire(resolve(root,'../SPAI-TUP-R04-RAT04-03-INTEGRACION/package.json'))('firebase-tools/lib/emulator/auth');
+const {createTemplateOperations}=createRequire(import.meta.url)('../../functions/r05/template-operations.js');
+const {createTemplateCatalogService}=createRequire(import.meta.url)('../../functions/r05/template-catalog.js');
+const parent=resolve(root,'.local/r05-template-operations');await mkdir(parent,{recursive:true});const folder=await mkdtemp(join(parent,'run-'));
+let app,auth;
+try{await withFirestoreLab(folder,async lab=>{
+ assert.notEqual(lab.ports.origin,4225);process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:'+lab.ports.origin;
+ const socket=createServer();await new Promise((ok,no)=>{socket.once('error',no);socket.listen(0,'127.0.0.1',ok);});
+ const authPort=socket.address().port;assert.notEqual(authPort,4225);await new Promise(ok=>socket.close(ok));
+ const project='demo-spai-r04-c05-plan-source';auth=new AuthEmulator({host:'127.0.0.1',port:authPort,projectId:project,singleProjectMode:'Error'});await auth.start();
+ process.env.FIREBASE_AUTH_EMULATOR_HOST='127.0.0.1:'+authPort;
+ app=admin.initializeApp({projectId:project},'r05-template-'+Date.now());const db=app.firestore(),svc=createTemplateOperations(db,{nowMillis:()=>1760000000000}),actor={uid:'systems'};
+ await app.auth().createUser({uid:'systems',email:'systems@fixture.invalid',password:'Fixture-only-2026!'});
+ await db.doc('usuarios/systems').set({authUid:'systems',status:'Activo',permissionSchemaVersion:2,baseRole:'ADMIN_GENERAL',name:'Sistemas ficticio'});
+ await db.doc('usuarios/reader').set({authUid:'reader',status:'Activo',permissionSchemaVersion:2,baseRole:'CUSTOM',permissions:{moodle:'VIEW'},scope:{programs:['*']}});
+ await db.doc('usuarios/limited').set({authUid:'limited',status:'Activo',permissionSchemaVersion:2,baseRole:'ADMIN_OPERATIVO',delegationId:'grant',name:'Sistemas limitado'});
+ await db.doc('delegaciones/grant').set({id:'grant',userId:'limited',status:'ACTIVE',permissions:{moodle:'EDIT'},capabilities:['MANAGE_MOODLE_TEMPLATES'],scope:{programs:['OTHER'],fields:['status']}});
+ await db.doc('r04_control/release-policy').set({schemaVersion:1,state:'READY',protectedCatalogs:true});
+ for(const code of ['ADM','MAH'])await db.doc('programas/'+code).set({code,name:'Programa '+code,status:'Activo'});
+ const create={action:'save',operationId:'create',templateCourse:'ADM_DEMO',name:'ADM_DEMO',modality:'Por programa',programCode:'ADM',status:'Activo'};
+ await assert.rejects(svc({uid:'reader'},create),e=>e.code==='permission-denied');
+ await assert.rejects(svc({uid:'limited'},create),e=>e.code==='permission-denied');
+ await assert.rejects(svc(actor,{...create,operationId:'invalid',programCode:'NOEXISTE'}),e=>e.code==='failed-precondition');
+ const result=await svc(actor,create);assert.deepEqual(await svc(actor,create),result);assert.equal(result.id,'TPL0001');
+ await assert.rejects(svc(actor,{...create,operationId:'duplicate',templateCourse:'adm-demo'}),e=>e.code==='already-exists');
+ let row=(await db.doc('moodle_plantillas/'+result.id).get()).data();
+ const change=op=>({...create,operationId:op,id:result.id,expectedUpdatedAt:row.updatedAt,status:'Inactivo'});
+ await db.doc('asignaciones/other').set({program:'MAH',group:'27-1 MAH 11 01',subjectName:'Materia independiente',cycle:'27-1',revision:0});
+ const changed=await svc(actor,change('unrelated'));assert.equal(changed.state,'CONFIRMED');row=(await db.doc('moodle_plantillas/'+result.id).get()).data();
+ const reactivate=op=>({...create,operationId:op,id:result.id,expectedUpdatedAt:row.updatedAt});
+ await db.doc('asignaciones/related').set({program:'ADM',group:'27-1 ADM 11 01',subjectName:'Materia ADM',cycle:'27-1',revision:0});
+ await assert.rejects(svc(actor,reactivate('related')),e=>e.code==='failed-precondition');
+ await db.doc('asignaciones/related').delete();
+ await db.doc('recuperacion_asignaciones/archive').set({snapshot:{program:'ADM',group:'26-3 ADM 11 01',subjectName:'Materia histórica'}});
+ await assert.rejects(svc(actor,reactivate('archive')),e=>e.code==='failed-precondition');
+ await db.doc('recuperacion_asignaciones/archive').delete();
+ await db.doc('asignaciones/bad').set({program:null,group:'',subjectName:''});
+ await assert.rejects(svc(actor,reactivate('ambiguous')),e=>e.code==='failed-precondition');await db.doc('asignaciones/bad').delete();
+ const coded={...create,operationId:'coded',templateCourse:'PSIC03',name:'PSIC03'};
+ const codedId=(await svc(actor,coded)).id,codedRow=(await db.doc('moodle_plantillas/'+codedId).get()).data();
+ const codedChange={...coded,operationId:'coded-change',id:codedId,expectedUpdatedAt:codedRow.updatedAt,status:'Inactivo'};
+ await db.doc('asignaciones/shared').set({program:'MAH',group:'27-1 MAH 11 01',subjectName:'Taller de comunicación oral y escrita'});
+ await assert.rejects(svc(actor,codedChange),e=>e.code==='failed-precondition');
+ await db.doc('asignaciones/shared').set({program:'MAH',group:'27-1 MAH 11 01',subjectName:'PSIC0103 - Taller'});
+ await assert.rejects(svc(actor,codedChange),e=>e.code==='failed-precondition');await db.doc('asignaciones/shared').delete();
+ const races=await Promise.allSettled([svc(actor,reactivate('race1')),svc(actor,reactivate('race2'))]);
+ assert.equal(races.filter(x=>x.status==='fulfilled').length,1);assert.equal(races.filter(x=>x.status==='rejected').length,1);
+ const login=await fetch(`http://127.0.0.1:${authPort}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fixture-only`,{
+  method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'systems@fixture.invalid',password:'Fixture-only-2026!',returnSecureToken:true})}).then(r=>r.json());assert(login.idToken);
+ const base=`http://127.0.0.1:${lab.ports.origin}/v1/projects/${project}/databases/(default)/documents/`;
+ const request=(path,method='GET',body)=>fetch(base+path,{method,headers:{authorization:'Bearer '+login.idToken,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+ assert.equal((await request('moodle_plantillas/'+result.id)).status,200);
+ assert.equal((await request('moodle_plantillas/directa','PATCH',{fields:{name:{stringValue:'falso'}}})).status,403);
+ assert.equal((await request('moodle_plantillas/'+result.id,'PATCH',{fields:{name:{stringValue:'falso'}}})).status,403);
+ assert.equal((await request('moodle_plantillas/'+result.id,'DELETE')).status,403);
+ const catalog=createTemplateCatalogService(db),catalogRows=[{templateCourse:'NUEVA',name:'Nueva',modality:'Demo',programCode:'',status:'Activo'}];
+ let prepared=await catalog(actor,{action:'prepare',operationId:'prepare-race',rows:catalogRows});
+ await catalog(actor,{action:'verify',operationId:'verify-race',lotId:prepared.lotId});
+ const activationRace=await Promise.allSettled([
+  catalog(actor,{action:'activate',operationId:'activate-race',lotId:prepared.lotId,expectedActiveVersionId:null}),
+  svc(actor,{...create,operationId:'save-race',templateCourse:'RACE',name:'RACE'})]);
+ assert.equal(activationRace.filter(x=>x.status==='fulfilled').length,1);
+ if(activationRace[0].status==='rejected'){
+  prepared=await catalog(actor,{action:'prepare',operationId:'prepare-after-race',rows:catalogRows});
+  await catalog(actor,{action:'verify',operationId:'verify-after-race',lotId:prepared.lotId});
+  await catalog(actor,{action:'activate',operationId:'activate-after-race',lotId:prepared.lotId,expectedActiveVersionId:null});
+ }
+ assert.equal((await db.doc('configuracion/moodle_catalogo_plantillas').get()).data().catalogoActivoVersionId,prepared.lotId);
+ row=(await db.doc('moodle_plantillas/'+result.id).get()).data();
+ await assert.rejects(svc(actor,reactivate('versioned')),e=>e.code==='failed-precondition');
+ console.log('template-operations-emulator: PASS (permisos, referencias, ambigüedad, concurrencia, Rules y puntero)');
+},{realRules:true});}finally{if(app)await app.delete();if(auth)await auth.stop();delete process.env.FIRESTORE_EMULATOR_HOST;delete process.env.FIREBASE_AUTH_EMULATOR_HOST;}

@@ -50,3 +50,13 @@ firebase-export-*/
 auth_export/
 firestore_export/
 storage_export/
+
+# Custodia operativa local, fuera del respaldo de código
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.auto.tfvars.json
+deployment/r04/profile-migration.review.json
+verification/**/before-publication.json
+verification/**/profile-migration*.json

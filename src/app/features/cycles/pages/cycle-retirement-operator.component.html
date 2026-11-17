@@ -1,0 +1,32 @@
+@if (embedded() && selectedCycleId()) {
+  <section class="operator" aria-label="Eliminación del ciclo seleccionado">
+    @if(simulated){<p class="simulation">DEMO LOCAL · LOS DATOS DEL HOSTING NO SE MODIFICAN</p>}
+    @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    @if (state() === 'loading' || state() === 'idle') { <p class="loading" role="status">Comprobando el ciclo y tus permisos…</p> }
+    @if (unknown()) {
+      <p class="unknown">El resultado está pendiente de verificación. Consultarlo no vuelve a ejecutar la eliminación.</p>
+      <button type="button" class="button" (click)="queryReceipt()" [disabled]="busy()">CONSULTAR RESULTADO</button>
+    } @else if (state() === 'ready') {
+      @if (selected(); as plan) {
+        @if (plan.job) {
+          <p class="notice" role="status">{{ plan.job.status === 'COMPLETADO' && plan.job.slotReleased ? 'Eliminación completada. Ciclo disponible en Recuperación privada.' : 'Eliminación pendiente: se conservarán la copia y el trabajo originales.' }}</p>
+          <p>{{ progressLabel(plan.job) }}</p>
+        }
+        @if (plan.state === 'BLOQUEADO' || plan.state === 'INVALIDADO') {
+          <p class="error">No se retiró el ciclo. La revisión encontró {{ plan.blockers.length }} impedimento(s).</p>
+          <details><summary>Ver impedimentos</summary><ul>@for (blocker of plan.blockers; track $index) { <li>{{ blocker.path }} — {{ blocker.reasons?.join('; ') || blocker.reason || blocker.message || 'Dependencia por revisar' }}</li> }</ul></details>
+        }
+      }
+      @if (hasSelectedCycle()) {
+        <p>Al confirmar, SPAI guardará y verificará automáticamente la copia para Recuperación privada. Sólo después retirará este ciclo. Si hay impedimentos, no iniciará el retiro.</p>
+        @if(!simulated){<p>Las escrituras de SPAI quedarán en espera durante la preparación y el retiro. Sistemas debe mantener disponible su verificador local hasta terminar el trabajo.</p>}
+        <label class="field" for="selected-retirement-reason"><span>MOTIVO DE ELIMINACIÓN</span><textarea id="selected-retirement-reason" [(ngModel)]="reason" [disabled]="busy()" minlength="4" maxlength="1000" rows="3" placeholder="Indica por qué se elimina este ciclo"></textarea></label>
+        <div class="modal-actions"><button type="button" class="button primary" (click)="retireSelected()" [disabled]="!canStartSelected()">{{ busy() ? 'PROCESANDO…' : resuming() ? 'REANUDAR ELIMINACIÓN' : 'CONFIRMAR ELIMINACIÓN' }}</button></div>
+      }
+    }
+    @if (!busy() && (state() === 'error' || state() === 'denied')) {
+      <button type="button" class="button" (click)="refresh()">REINTENTAR CONSULTA</button>
+    }
+  </section>
+}

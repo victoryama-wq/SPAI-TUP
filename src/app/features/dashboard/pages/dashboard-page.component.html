@@ -1,3 +1,4 @@
+<spai-r03-operation-notice />
 <section
   class="dashboard-overview"
   [class.coordination-dashboard]="isAcademicCoordinator()"
@@ -54,9 +55,9 @@
         <span class="quick-launch-copy">
           <span class="quick-launch-title">
             <small>Apoyo operativo</small>
-            <strong>Solicitudes a Sistemas</strong>
+            <strong>Mis solicitudes</strong>
           </span>
-          <span>Reabrir captura, alta de grupo o cambio de ID.</span>
+          <span>Consulta el estado de tus solicitudes y las respuestas de Sistemas.</span>
         </span>
         @if (activeSystemRequestsCount() > 0) {
           <span class="quick-launch-count">{{ activeSystemRequestsCount() }}</span>
@@ -435,48 +436,64 @@
   </div>
 }
 
-@if (isQuickRequestMenuOpen()) {
+@if (canShowQuickRequests() && !selectedQuickRequest() && (isQuickRequestMenuOpen() || focusedRequest())) {
   <div class="modal-backdrop" role="presentation">
     <section class="quick-request-modal request-menu-modal" role="dialog" aria-modal="true" aria-labelledby="quick-request-menu-title">
       <div class="modal-heading">
         <span>Apoyo operativo</span>
-        <h3 id="quick-request-menu-title">Solicitudes a Sistemas</h3>
-        <p>Elige el tipo de apoyo que necesitas para continuar tu captura.</p>
-      </div>
-
-      <div class="quick-request-actions" aria-label="Acciones rapidas para solicitar apoyo a Sistemas">
-        @for (action of quickRequestActions; track action.type) {
-          <button class="quick-request-button" type="button" (click)="openQuickRequest(action)">
-            <strong>{{ action.label }}</strong>
-            <span>{{ action.description }}</span>
-          </button>
-        }
+        <h3 id="quick-request-menu-title">Mis solicitudes</h3>
+        <p>Consulta lo que enviaste y la respuesta más reciente de Sistemas.</p>
       </div>
 
       <div class="recent-requests" aria-label="Mis solicitudes recientes">
         <div class="recent-requests-title">
-          <strong>Mis solicitudes recientes</strong>
-          <span>{{ activeSystemRequestsCount() }}</span>
+          <strong>{{focusedRequest()?'Seguimiento de mi solicitud':showAllOwn()?'Todas mis solicitudes':'Mis solicitudes recientes'}}</strong>
+          @if(ownRequestsReady() && (!isAcademicCoordinator() || deletionReadState()==='ready')){<span>{{ activeSystemRequestsCount() }} activas</span>}
         </div>
 
         @if (recentSystemRequests().length > 0) {
           <div class="recent-requests-list">
-            @for (request of recentSystemRequests(); track request.title + request.createdLabel) {
+            @for (request of recentSystemRequests(); track request.key) {
               <article class="recent-request">
                 <div>
                   <strong>{{ request.title }}</strong>
                   <small>{{ request.detail }}</small>
+                  @if(request.response){<small><b>Respuesta de Sistemas:</b> {{request.response}}</small>}
                 </div>
                 <span class="request-status" [class.done]="request.status === 'ATENDIDA'">{{ request.statusLabel }}</span>
-                <time>{{ request.createdLabel }}</time>
+                <time [attr.datetime]="request.updatedAt">Actualizada: {{ request.updatedLabel }}</time>
               </article>
             }
           </div>
-        } @else {
-          <p class="empty-recent-requests">Sin solicitudes recientes.</p>
+        } @else if(ownRequestsReady() && (!isAcademicCoordinator() || deletionReadState()==='ready')){
+          <p class="empty-recent-requests">{{focusedRequest()?'Esta solicitud no está disponible en tu seguimiento.':'Aún no tienes solicitudes.'}}</p>
         }
+        @if(!ownRequestsReady()){
+          <p role="status">{{ownSystemState()!=='ready'?ownSystemMessage():ownSharedMessage()}}</p>
+          @if(ownSystemState()==='error'||ownSystemState()==='denied'||ownSharedState()==='error'||ownSharedState()==='denied'){
+            <button type="button" class="ghost-action" (click)="retryOwnRequests()">Reintentar consulta</button>
+          }
+        }
+        @if(isAcademicCoordinator() && deletionReadState()==='loading'){<p role="status">Consultando solicitudes de baja…</p>}
+        @if(isAcademicCoordinator() && deletionReadState()==='error'){
+          <p role="alert">No se pudo consultar el seguimiento de bajas.</p>
+          <button type="button" class="ghost-action" (click)="refreshDeletionRequests()">Reintentar consulta</button>
+        }
+        @if(focusedRequest() || (!showAllOwn() && ownRequests().length>5)){<button type="button" class="ghost-action" (click)="allMyRequests()">Ver todas mis solicitudes</button>}
       </div>
 
+      @if (quickSuccess()) {<p role="status">{{ quickSuccess() }}</p>}
+      @if (canSendQuickRequest() && !focusedRequest()) {
+        <div class="quick-request-actions" aria-label="Acciones de Coordinación">
+          @for (action of quickRequestActions; track action.type) {
+            @if (action.type!=='VINCULAR_GRUPO' || canLinkOwnGroup()) {
+              <button class="quick-request-button" type="button" (click)="openQuickRequest(action)">
+                <strong>{{ action.label }}</strong><span>{{ action.description }}</span>
+              </button>
+            }
+          }
+        </div>
+      }
       <div class="modal-actions">
         <button class="ghost-action" type="button" (click)="closeQuickRequest()">Cerrar</button>
       </div>
@@ -484,17 +501,41 @@
   </div>
 }
 
-@if (selectedQuickRequest(); as requestAction) {
+@if (canSendQuickRequest() && selectedQuickRequest(); as requestAction) {
   <div class="modal-backdrop" role="presentation">
     <section class="quick-request-modal" role="dialog" aria-modal="true" aria-labelledby="quick-request-modal-title">
       <div class="modal-heading">
-        <span>Solicitud a Sistemas</span>
+        <span>{{requestAction.type==='VINCULAR_GRUPO'?'Vínculo directo':'Solicitud a Sistemas'}}</span>
         <h3 id="quick-request-modal-title">{{ requestAction.label }}</h3>
         <p>Ciclo: {{ activeCycle()?.code ?? 'Sin ciclo activo' }}</p>
       </div>
 
+      <label class="request-detail-field"><span>Programa</span><select aria-label="Programa" [value]="quickProgram()" (change)="quickProgram.set($any($event.target).value);quickDestination.set('')">
+        <option value="">Selecciona</option>@for (program of quickPrograms(); track program) {<option [value]="program">{{ program }}</option>}
+      </select></label>
+      @if (requestAction.type==='ALTA_GRUPO') {
+        <label class="request-detail-field">Código de grupo<input [value]="quickGroupCode()" (input)="quickGroupCode.set($any($event.target).value)" /></label>
+        <label class="request-detail-field">Sección<input [value]="quickSection()" (input)="quickSection.set($any($event.target).value)" /></label>
+        <label class="request-detail-field">Modalidad<select [value]="quickModality()" (change)="quickModality.set($any($event.target).value)"><option>Escolarizado</option><option>Ejecutivo</option><option>Virtual</option><option>Salud</option><option>Posgrados</option><option>Especiales</option><option>Inglés</option></select></label>
+      }
+      @if (requestAction.type==='VINCULAR_GRUPO') {
+        <label class="request-detail-field">Asignación base<select aria-label="Asignación base" [value]="quickSource()?.id||''" (change)="selectQuickSource($any($event.target).value)"><option value="">Selecciona</option>
+          @for(a of quickAssignments();track a.id){<option [value]="a.id">{{a.group}} · {{a.subjectName}} · {{a.moodleId}}</option>}</select></label>
+      }
+      @if (requestAction.type==='VINCULAR_GRUPO'||requestAction.type==='ASIGNACION_ESPECIAL') {
+        <label class="request-detail-field">Grupo destino<select aria-label="Grupo destino" [value]="quickDestination()" (change)="quickDestination.set($any($event.target).value)"><option value="">Selecciona</option>
+          @for(g of quickGroups();track g.id){<option [value]="g.fullGroup">{{g.fullGroup}}</option>}</select></label>
+      }
+      @if (requestAction.type==='ASIGNACION_ESPECIAL') {
+        <label class="request-detail-field">Asignatura<select aria-label="Asignatura" [value]="quickSubject()" (change)="quickSubject.set($any($event.target).value)"><option value="">Selecciona</option>
+          @for(s of quickSubjects();track s.id){<option [value]="s.subjectId">{{s.subjectId}} · {{s.name}}</option>}</select></label>
+        <label class="request-detail-field">Docente<select aria-label="Docente" [value]="quickTeacher()" (change)="quickTeacher.set($any($event.target).value)"><option value="">Selecciona</option>
+          @for(t of quickTeachers();track t.id){<option [value]="t.id">{{t.fullName}}</option>}</select></label>
+        <label class="request-detail-field">ID Moodle<input [value]="quickId()" (input)="quickId.set($any($event.target).value)" /></label>
+        <label class="request-detail-field">Matrículas<input [value]="quickEnrollments()" (input)="quickEnrollments.set($any($event.target).value)" /></label>
+      }
       <label class="request-detail-field">
-        <span>Detalle de la solicitud</span>
+        <span>{{requestAction.type==='VINCULAR_GRUPO'?'Motivo del vínculo':'Detalle de la solicitud'}}</span>
         <textarea
           [attr.placeholder]="requestAction.placeholder"
           [value]="quickRequestDetail()"
@@ -510,8 +551,8 @@
       <div class="modal-actions">
         <button class="ghost-action" type="button" (click)="backToQuickRequestMenu()">Volver</button>
         <button class="ghost-action" type="button" (click)="closeQuickRequest()">Cancelar</button>
-        <button class="primary-action" type="button" (click)="saveQuickRequest()" [disabled]="isSavingQuickRequest()">
-          {{ isSavingQuickRequest() ? 'Enviando...' : 'Enviar solicitud' }}
+        <button class="primary-action" type="button" (click)="saveQuickRequest()" [disabled]="isSavingQuickRequest() || !!operations.unknown()">
+          {{ isSavingQuickRequest() ? 'Confirmando…' : requestAction.type==='VINCULAR_GRUPO'?'Confirmar vínculo':'Enviar solicitud' }}
         </button>
       </div>
     </section>

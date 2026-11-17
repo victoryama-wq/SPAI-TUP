@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {resolve} from 'node:path';
+const root=resolve(import.meta.dirname,'../..');
+const compiled=await build({entryPoints:[resolve(root,'src/app/core/data/r05-batch-journal.ts')],bundle:true,platform:'browser',format:'esm',write:false,logLevel:'silent'});
+const {prepareBatch,pendingBatch,resolveBatch}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+const values=new Map();globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+const first=prepareBatch('teachers','fictional-user');assert.equal(prepareBatch('teachers','fictional-user'),first);
+assert.equal(pendingBatch('teachers','fictional-user'),first);assert.notEqual(prepareBatch('groups','fictional-user'),first);
+resolveBatch('teachers','fictional-user','other');assert.equal(pendingBatch('teachers','fictional-user'),first);
+resolveBatch('teachers','fictional-user',first);assert.equal(pendingBatch('teachers','fictional-user'),null);
+assert(![...values.values()].some(value=>value.includes('@')||value.includes('nombre')));
+globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('almacenamiento ficticio bloqueado');}};
+assert.throws(()=>prepareBatch('subjects','fictional-user'),/bloqueado/);
+console.log('batch-journal: PASS (folio estable, aislamiento, resolución y almacenamiento bloqueado)');

@@ -1,9 +1,8 @@
 rules_version = '2';
-
 service firebase.storage {
   match /b/{bucket}/o {
-    match /{allPaths=**} {
-      allow read, write: if false;
-    }
+    // R04 serves its private projections through authorized backend functions.
+    // This file never grants browser access to academic packages.
+    match /{object=**} { allow read, write: if false; }
   }
 }

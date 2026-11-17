@@ -1,0 +1,15 @@
+:host{display:block;color:#132f52}.panel,dialog{border:1px solid #cbdcfa;border-radius:14px;background:#fff}.panel{overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.2rem 1.5rem;color:#fff;background:linear-gradient(110deg,#0b214c,#123972);border-left:4px solid #28b8d2}
+header span{font-size:.74rem;font-weight:800;letter-spacing:.09em;color:#a8dcff}h3{margin:.3rem 0;font-size:1.55rem}header p{margin:.3rem 0}
+.secondary,.primary{border:1px solid #b4caf3;border-radius:8px;background:#eef5ff;color:#164f9e;font-weight:800;padding:.65rem .85rem;cursor:pointer}
+.primary{background:#17418c;color:white}.secondary:disabled,.primary:disabled{opacity:.55;cursor:not-allowed}
+.notice,.filter,.table-wrap{margin:1rem 1.5rem}.notice{background:#edf5ff;border-radius:8px;padding:.75rem}.error{background:#fff0f2;color:#a01838}
+.filter{display:flex;align-items:center;gap:.5rem;font-weight:700}.table-wrap{overflow:auto;border:1px solid #cfdef5;border-radius:8px}
+table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:.75rem;border-bottom:1px solid #dbe5f6}th{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;background:#f1f6fc}td small{display:block;margin-top:.25rem}
+.badge{display:inline-block;background:#edf4fc;padding:.35rem .65rem;border-radius:6px;font-weight:700}.badge.uncertain{background:#fff0ce;color:#774a00}
+dialog{padding:0;width:min(720px,calc(100% - 2rem));max-height:calc(100dvh - 2rem);color:#132f52}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#071b40a8}
+.body{overflow:auto;padding:1rem 1.5rem}.body label:not(.filter){display:block;margin:.8rem 0;font-weight:700}.body .notice,.body .filter{margin:.8rem 0}
+select,textarea,input:not([type=checkbox]){width:100%;box-sizing:border-box;margin-top:.35rem;padding:.55rem;border:1px solid #b4caf3;border-radius:6px;font:inherit}textarea{resize:vertical;min-height:4rem}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:0}dt{font-size:.78rem;font-weight:800;text-transform:uppercase}dd{margin:.25rem 0 0;overflow-wrap:anywhere}
+footer{display:flex;justify-content:flex-end;gap:.5rem;padding:1rem 1.5rem;background:#f5f8fd;border-top:1px solid #dce7f7}
+@media(max-width:650px){header{align-items:flex-start;flex-wrap:wrap}dl{grid-template-columns:1fr}.notice,.filter,.table-wrap{margin:1rem}}

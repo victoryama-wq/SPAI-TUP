@@ -1,0 +1,98 @@
+{
+  "recordedAt": "2026-11-17T20:38:19Z",
+  "recordedAtLocal": "2026-11-17T15:38:19-05:00",
+  "timezone": "America/Cancun",
+  "author": "Lizett Mendez",
+  "recordedBy": "Codex",
+  "source": "Explicit user statement in this chat; timestamp is the recording time, not a claimed message delivery timestamp",
+  "quote": "Acepto las interacciones de C05 y de la rectificación mostradas en las evidencias originales: ciclo previamente seleccionado, motivo obligatorio, confirmación, consulta privada de sólo lectura y eliminación explícita de una copia concreta.\n\nAcepto la presentación del comprobante histórico H01 en su alcance simulado. Esto no acredita un correo institucional ni autoriza reactivar conciliación.\n\nRegistra mi conformidad con fecha actual y conserva la fecha y autoría originales de las evidencias. No la extiendas a eliminaciones académicas reales.\n\nContrasta las condiciones de cierre con la matriz vigente. Para la verificación del paquete antes de cada retiro, referencia la evidencia existente de que el sistema bloquea el retiro si falta el recibo válido. Si todas las condiciones están satisfechas, documenta el cierre de R04; si alguna no lo está, señala únicamente el criterio incumplido y la evidencia faltante. No repitas pruebas ni produzcas un retiro real para obtener aceptación.",
+  "humanAcceptance": {
+    "c05Rectification": {
+      "state": "ACCEPTED_PRESENTED_INTERACTIONS",
+      "scope": [
+        "Previously selected cycle",
+        "Mandatory reason",
+        "Explicit confirmation",
+        "Read-only private query",
+        "Explicit deletion of one identified copy"
+      ],
+      "evidence": "C:/Users/Lizett Mendez/Documents/Codex/2026-07-30/hola-codex-continuaremos-el-proyecto-spai/outputs/r04-r05-integracion-final-20261112/verification/rectificacion-20261113/browser-qeFBPT/results.json",
+      "originalExecutionAt": "2026-11-13T15:32:15.995Z",
+      "originalExecutor": "Codex",
+      "applicationFingerprint": "3b7fd0806f4b53f7cd2442883951647956771a307c8b5bcf78daa0497d60eb43",
+      "academicProductionDeletionAccepted": false
+    },
+    "h01": {
+      "state": "ACCEPTED_HISTORICAL_PRESENTATION_SIMULATED_SCOPE",
+      "evidence": "../comprobacion-recursos/h01-original.json",
+      "originalEventAt": "2026-11-09T22:27:36.715Z",
+      "originalExecutor": "Codex · Sistemas DEMO",
+      "originalVersion": "c05-audit-8994a48ac9f6",
+      "receipt": "SIM-ACEPTADO-AEE140833DF7",
+      "institutionalEmailVerified": false,
+      "effectReconciliationAuthorized": false,
+      "originalEvidenceModified": false
+    },
+    "c04": {
+      "state": "PRIOR_ACCEPTANCE_PRESERVED",
+      "evidence": "batch-result-modal/c04-human-confirmation.json"
+    },
+    "bfcache": {
+      "state": "PRIOR_LOCAL_NATIVE_VERIFICATION_PRESERVED",
+      "evidence": "bfcache-directed/browser-02/results.json",
+      "productionProviderUniversalCertification": false
+    }
+  },
+  "publication": {
+    "base": "r04-coordinado-a049ab06780a",
+    "frontend": "r04-csv-responsables-f08f5001b882",
+    "hosting": "sites/spai-6ef68/versions/f53ca519c5c39ce2",
+    "c05CatalogOperation": "c05catalogoperation-00002-suz",
+    "r04Command": "r04command-00003-bek",
+    "auditRetention": "r04auditretention-00002-zah",
+    "rules": "projects/spai-6ef68/rulesets/c53dc7a0-8142-4bbc-a83b-2ab1bd6b817d",
+    "lastPublicationEvidence": "teacher-csv/after-publication.json",
+    "newPublication": false
+  },
+  "closureAssessment": {
+    "performedBy": "Codex",
+    "state": "CLOSED_CURRENT_CONTRACTUAL_SCOPE",
+    "matrix": "C:/Users/Lizett Mendez/Documents/Codex/2026-07-30/hola-codex-continuaremos-el-proyecto-spai/outputs/r04-r05-integracion-final-20261112/docs/E2-R04-RECTIFICACION-CONTRACTUAL-2026-11-13.md",
+    "unmetCriteria": [],
+    "basis": "Existing implementation/publication and scoped validation evidence plus explicit current user acceptance; not sum of passing tests and not certification of an unperformed production retirement.",
+    "packageGate": {
+      "criterion": "E2-C05 steps 2–3; RAT04-02",
+      "method": "Read-only code/evidence review, no new test invocation",
+      "sourceReferences": [
+        "functions/r04/firebase-cycle-packages.js:142",
+        "functions/r04/firebase-cycle-packages.js:162",
+        "functions/r04/firebase-cycle-packages.js:174",
+        "functions/r04/retired-cycle-artifact.js:141",
+        "functions/r04/cycle-core/retire.mjs:164",
+        "functions/r04/cycle-core/retire.mjs:200"
+      ],
+      "previousEvidence": [
+        "../aplicacion-firebase/validation-integration.json",
+        "aplicacion/capability-check.json",
+        "C:/Users/Lizett Mendez/Documents/Codex/2026-07-30/hola-codex-continuaremos-el-proyecto-spai/SPAI-TUP-R04-COPY-COORDINATION/docs/evidence/r04-c05-plan/retirement-results.json"
+      ],
+      "scope": "Static production-path guard verified; preserved executed cases establish stale-verifier rejection, exact-package restoration and invalid-copy/manifest rejection. No claim of a new executed absent-receipt negative test. A valid receipt for each future selected package remains a runtime precondition, not a missing release acceptance."
+    },
+    "retainedConditions": [
+      "30 days per assignment deletion; restore cancels; new deletion starts new generation",
+      "10 calendar months minimal audit",
+      "60 days retired cycle; private consultation at most five within those 60",
+      "Valid receipt and identity/generation for each package; unknown result never complete",
+      "Available local verifier and current permissions; protected or ambiguous data remains blocked",
+      "effectReconciliation remains false; no live email/Auth effects granted by this acceptance",
+      "C04 and H02 original human acceptance preserved; BFCache local native scope preserved",
+      "R05/R06 excluded"
+    ],
+    "realRetirementsExecuted": 0,
+    "realDataWrites": 0,
+    "testsRepeated": 0,
+    "firebaseAccess": false,
+    "port4225Accessed": false,
+    "evidenceDatesOrAuthorsRewritten": false
+  }
+}

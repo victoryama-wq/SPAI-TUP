@@ -1,0 +1,10 @@
+/* Consolidated SPAI shell supplies the logo/navigation. Keep the accepted lab's
+   own authentication, capability checks and dialogs unchanged. */
+body.embedded>nav{padding:8px 20px;border-radius:8px;background:#eef4ff;color:#17417d;font-size:13px}
+body.embedded>nav strong{display:none}
+body.embedded main{margin:12px auto;max-width:none;padding:0}
+body.embedded .toolbar{flex-wrap:wrap}
+body.embedded td{overflow-wrap:anywhere}
+body.embedded dialog[open]{display:flex;flex-direction:column;max-height:94dvh;overflow:hidden}
+body.embedded dialog .modalhead,body.embedded dialog footer{flex:none}
+body.embedded dialog #content{min-height:0;max-height:none;overflow:auto}

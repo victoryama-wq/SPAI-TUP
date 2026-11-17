@@ -1,16 +1,46 @@
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
 import { hasAccess } from '../../users/data/module-permission.service';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
+import { assignmentCycleWindow } from '../../cycles/data/assignment-cycle-window';
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AuthService } from '../../../core/auth/auth.service';
 import { computed, inject, Injectable, InjectionToken, linkedSignal, signal } from '@angular/core';
-import { doc, getDocFromServer, orderBy, setDoc, waitForPendingWrites, where } from 'firebase/firestore';
+import { doc, getDocFromServer, setDoc, waitForPendingWrites, where } from 'firebase/firestore';
+import { visibleAssignments } from './assignment-order';
 import { FirestoreRepository } from '../../../core/data/firestore.repository';
 import { FIREBASE_DB } from '../../../core/firebase/firebase.tokens';
 
 export type AssignmentStatus = 'EN_CAPTURA' | 'EN_REVISION' | 'CARGADO_MOODLE' | 'VALIDADO' | 'CON_OBSERVACION';
 export type AssignmentType = 'REGULAR' | 'ESPECIAL' | 'CURSO_ESPECIAL' | 'PROPEDEUTICO';
 
+export interface MoodleTemplatePreparation {
+  kind: 'CSV_PREPARADO';
+  operationId: string;
+  actorId: string;
+  preparedAt: string;
+  templateId: string;
+  templateCourse: string;
+  name: string;
+  catalogVersionId: string | null;
+  catalogOrigin: 'LOTE' | 'LEGADO';
+}
+
 export interface AcademicAssignment {
+  moodleTemplateHistory?: MoodleTemplatePreparation[];
+  moodleLoadedTemplate?: ({ state: 'DECLARADA'; refId: string; operationId: string; actorId: string;
+    preparedAt: string; templateId: string; templateCourse: string; name: string;
+    catalogVersionId: string | null; catalogOrigin: 'LOTE' | 'LEGADO' }
+    | { state: 'SIN_REFERENCIA'; reason: string }) & { declaredAt: string; declaredBy: string; declaredLocally: true };
+  pendingDeletionRequestId?:string|null;
+  lastMoodleIdCorrection?:{actorId:string;version:number;requestId:string|null};
+  moodleIdFollowUp?:{requestId:string;version:number;kind:'REVISION'|'ACTUALIZACION';unclassifiedPending?:boolean}|null;
+  moodleRetirement?:{status:'PENDING'|'CONFIRMED';requiresReconciliation:boolean};
+  lastMoodleIdAttention?:{correctionVersion:number};
+  revision?:number;
+  versionConciliacionMoodle?:number;
+  estadoConciliacionMoodle?:'PENDIENTE_ACTUALIZACION_MOODLE'|'ACTUALIZACION_MOODLE_REALIZADA';
+  camposPendientesMoodle?:string[];
+  moodleConfirmation?:{version:number;at:string;actorId:string;actorName:string;observation:string;declaredLocally:boolean};
   id: string;
   cycle: string;
   program: string;
@@ -46,6 +76,8 @@ export interface AcademicAssignment {
 }
 
 export interface UpsertAssignmentPayload {
+  expectedRevision?:number;
+  reason?:string;
   id?: string | null;
   cycle: string;
   program: string;
@@ -77,7 +109,11 @@ export interface DeleteAssignmentPayload {
 }
 
 export interface AssignmentStatusUpdatePayload {
+  expectedRevision?:number;
+  reason?:string;
   status: AssignmentStatus;
+  templateExportRef?: string;
+  unknownReason?: string;
   updatedBy: string;
   updatedByName: string;
   updatedByRole: string;
@@ -85,6 +121,8 @@ export interface AssignmentStatusUpdatePayload {
 
 /** Cambios operativos expresamente permitidos a Coordinación durante Captura. */
 export interface AssignmentOperationalUpdatePayload {
+  expectedRevision?:number;
+  reason?:string;
   group: string;
   program: string;
   teacherMoodleUser: string;
@@ -100,6 +138,8 @@ export interface AssignmentOperationalUpdatePayload {
 
 /** Cambio acotado disponible desde el catálogo global de Coordinación. */
 export interface AssignmentAdditionalEnrollmentsUpdatePayload {
+  expectedRevision?:number;
+  reason?:string;
   studentEnrollments: string;
   updatedBy: string;
   updatedByName: string;
@@ -129,16 +169,14 @@ export class AssignmentsRepository extends FirestoreRepository<AcademicAssignmen
   private readonly requestedCycleId = this.rememberChoice ? inject(AssignmentCycleChoice).id : signal<string | null>(null);
   readonly consultableCycles = computed(() => {
     const user = this.selectionSession.session()?.appUser;
-    if (!hasAccess(user, 'asignaciones')) return [];
-    const operative = this.cycleRepository.activeCycle();
-    return this.cycleRepository.cycles().filter(c =>
-      (c.status === 'Cerrado' || c.id === operative?.id)
-      && (user?.baseRole === 'ADMIN_GENERAL' || user?.scope?.cycles?.some(code => code === '*' || code === c.code)));
+    if (!hasAccess(user, 'asignaciones') || !this.cycleRepository.contextReady()) return [];
+    return assignmentCycleWindow(this.cycleRepository.cycles()).filter(c =>
+      user?.baseRole === 'ADMIN_GENERAL' || user?.scope?.cycles?.some(code => code === '*' || code === c.code));
   });
   private readonly selectionSource = computed(() => ({
     uid: this.selectionAuth.user()?.uid,
     requested: this.requestedCycleId(),
-    ready: !!this.selectionSession.session() && this.cycleRepository.ready(),
+    ready: !!this.selectionSession.session() && this.cycleRepository.contextReady(),
     ids: this.consultableCycles().map(c => c.id),
     operativeId: this.cycleRepository.activeCycle()?.id,
   }));
@@ -154,94 +192,43 @@ export class AssignmentsRepository extends FirestoreRepository<AcademicAssignmen
     },
   });
   readonly selectedCycle = computed(() => this.consultableCycles().find(c => c.id === this.selectedCycleId()) ?? null);
+  protected override selectionReady(): boolean { return this.cycleRepository.contextReady(); }
+  protected override selectionAvailable(): boolean { return !!this.selectedCycle(); }
   protected override selectionKey(): string { return this.selectedCycle()?.code ?? '_no_selected_cycle_'; }
   protected override selectionConstraints() { return [where('cycle', '==', this.selectedCycle()?.code ?? '_no_selected_cycle_')]; }
   selectCycle(id: string | null): void {
     if (id && this.consultableCycles().some(c => c.id === id)) this.requestedCycleId.set(id);
     else if (!id) this.requestedCycleId.set(null);
   }
-  readonly assignments = computed(() => this.items().filter((assignment) => !assignment.deletedAt));
+  private readonly operations=inject(R03OperationsService);
+  readonly assignments = computed(() => visibleAssignments(this.items()));
+  protected override requiresCurrentServerSnapshot(): boolean { return true; }
 
   constructor() {
-    super(inject(FIREBASE_DB), ASSIGNMENTS_COLLECTION, orderBy('updatedAt', 'desc'));
+    // The complete authorized cycle is already loaded, without pagination.
+    // Order that result locally to avoid an unprovisioned cycle/updatedAt index.
+    super(inject(FIREBASE_DB), ASSIGNMENTS_COLLECTION);
   }
 
-  async upsertAssignment(payload: UpsertAssignmentPayload): Promise<string> {
-    const timestamp = new Date().toISOString();
-    const requestedDocumentId = payload.id?.trim() || null;
-    const localAssignment = requestedDocumentId
-      ? this.assignments().find((assignment) => assignment.id === requestedDocumentId) ?? null
-      : null;
-    const serverAssignment = requestedDocumentId && !localAssignment
-      ? await this.findAssignmentById(requestedDocumentId)
-      : null;
-    const normalizedMoodleId = this.normalizeMoodleId(payload.moodleId);
-    const assignmentType = payload.assignmentType ?? (payload.special ? 'ESPECIAL' : 'REGULAR');
-    const normalizedPayload = {
-      cycle: payload.cycle.trim(),
-      program: payload.program.trim().toUpperCase(),
-      group: payload.group.trim().toUpperCase(),
-      subjectId: payload.subjectId.trim().toUpperCase(),
-      subjectName: this.normalizeName(payload.subjectName),
-      moodleId: normalizedMoodleId,
-      normalizedMoodleId,
-      teacherMoodleUser: payload.teacherMoodleUser.trim().toLowerCase(),
-      teacherName: this.normalizeName(payload.teacherName),
-      status: payload.status,
-      observations: payload.observations.trim(),
-      assignmentType,
-      shared: payload.shared,
-      sourceAssignmentId: payload.sourceAssignmentId?.trim() ?? '',
-      sharedGroups: this.normalizeList(payload.sharedGroups ?? []),
-      sharedPrograms: this.normalizeList(payload.sharedPrograms ?? []),
-      special: payload.special ?? false,
-      studentEnrollments: payload.studentEnrollments?.trim() ?? '',
-    };
-    const localMatchingAssignment = requestedDocumentId
-      ? null
-      : this.findMatchingAssignmentInList(normalizedPayload, this.assignments());
-    const existingAssignment = localAssignment
-      ?? serverAssignment
-      ?? localMatchingAssignment
-      ?? (requestedDocumentId ? null : await this.findExistingAssignmentForPayload(normalizedPayload));
-    const targetDocumentId = requestedDocumentId
-      ?? existingAssignment?.id
-      ?? this.buildAssignmentDocumentId(normalizedPayload);
-    const assignmentDocument = {
-      ...normalizedPayload,
-      createdBy: existingAssignment?.createdBy ?? payload.createdBy,
-      createdByName: existingAssignment?.createdByName ?? payload.createdByName,
-      createdByRole: existingAssignment?.createdByRole ?? payload.createdByRole,
-      createdByPrograms: existingAssignment?.createdByPrograms ?? payload.createdByPrograms,
-      createdAt: existingAssignment?.createdAt ?? timestamp,
-      updatedBy: payload.createdBy,
-      updatedByName: payload.createdByName,
-      updatedByRole: payload.createdByRole,
-      updatedAt: timestamp,
-      deletedAt: null,
-      deletedBy: '',
-      deletedByName: '',
-      deletedByRole: '',
-    };
-
-    await this.withFirestoreTimeout(
-      setDoc(doc(this.firestore, this.collectionPath, targetDocumentId), assignmentDocument, { merge: true }),
-      ASSIGNMENT_SAVE_TIMEOUT_MS,
-      requestedDocumentId
-        ? 'Firestore no confirmo la actualizacion de la asignacion. Revisa conexion e intenta de nuevo.'
-        : 'Firestore no confirmo el guardado de la asignacion. Revisa conexion e intenta de nuevo.',
-    );
-
-    await this.withFirestoreTimeout(
-      waitForPendingWrites(this.firestore),
-      ASSIGNMENT_VERIFY_TIMEOUT_MS,
-      'Firestore no confirmo la escritura de la asignacion. Revisa conexion e intenta de nuevo.',
-    );
-
-    await this.verifyAssignmentPersisted(targetDocumentId, assignmentDocument);
-    return targetDocumentId;
+  async upsertAssignment(payload:UpsertAssignmentPayload):Promise<string>{
+    if(payload.id){
+      const item=this.assignments().find(x=>x.id===payload.id);if(!item)throw Error('Actualiza la asignación.');
+      const expectedRevision=payload.expectedRevision??item.revision??0;
+      if(expectedRevision!==(item.revision??0))throw Error('CONFLICTO_VERSION: actualiza y confirma de nuevo.');
+      const changes:Record<string,unknown>={};
+      for(const key of ['group','teacherMoodleUser','studentEnrollments','sharedGroups','observations'] as const)
+        if(JSON.stringify(payload[key])!==JSON.stringify(item[key])&&payload[key]!==undefined)changes[key]=payload[key];
+      if(!Object.keys(changes).length)return item.id;
+      await this.operations.execute(this.operations.prepare('assignment.edit',{targetId:item.id,expectedRevision,payload:changes,reason:payload.reason??''}));
+      return item.id;
+    }
+    const {cycle,program,group,subjectId,moodleId,teacherMoodleUser,sharedGroups,studentEnrollments,observations}=payload;
+    const result=await this.operations.execute(this.operations.prepare('assignment.create',{reason:payload.reason??'',payload:{
+      cycle,program,group,subjectId,moodleId,teacherMoodleUser,sharedGroups:sharedGroups??[],studentEnrollments:studentEnrollments??'',observations,
+      assignmentType:payload.assignmentType??(payload.special?'ESPECIAL':'REGULAR')
+    }}));
+    return result.entityId!;
   }
-
   async countActiveAssignmentsByCreator(cycle: string, createdBy: string): Promise<number> {
     const snapshot = await this.withFirestoreTimeout(
       this.readAuthorized(where('cycle', '==', cycle.trim()), where('createdBy', '==', createdBy)),
@@ -321,114 +308,34 @@ export class AssignmentsRepository extends FirestoreRepository<AcademicAssignmen
     );
   }
 
-  async updateAssignmentStatus(id: string, payload: AssignmentStatusUpdatePayload): Promise<void> {
-    await this.withFirestoreTimeout(
-      this.updateDocument(id, {
-      status: payload.status,
-      updatedBy: payload.updatedBy,
-      updatedByName: payload.updatedByName,
-      updatedByRole: payload.updatedByRole,
-      updatedAt: new Date().toISOString(),
-      }),
-      ASSIGNMENT_SAVE_TIMEOUT_MS,
-      'Firestore no confirmo la actualizacion del estado de la asignacion. Revisa conexion e intenta de nuevo.',
-    );
-
-    await this.withFirestoreTimeout(
-      waitForPendingWrites(this.firestore),
-      ASSIGNMENT_VERIFY_TIMEOUT_MS,
-      'Firestore no confirmo el cambio de estado de la asignacion. Revisa conexion e intenta de nuevo.',
-    );
+  async updateAssignmentStatus(id:string,payload:AssignmentStatusUpdatePayload):Promise<void>{
+    const item=this.assignments().find(x=>x.id===id);if(!item)throw Error('Actualiza la asignación.');
+    if(payload.status==='CARGADO_MOODLE'&&!payload.templateExportRef)throw Error('Selecciona o declara la referencia del CSV utilizado.');
+    await this.operations.execute(this.operations.prepare('moodle.status',{targetId:id,expectedRevision:payload.expectedRevision??item.revision??0,
+      payload:{status:payload.status,...(payload.templateExportRef?{templateExportRef:payload.templateExportRef}:{}),
+        ...(payload.unknownReason?{unknownReason:payload.unknownReason}:{})}}));
   }
-
-  async updateAssignmentOperationalData(id: string, payload: AssignmentOperationalUpdatePayload): Promise<void> {
-    const expected = {
-      group: payload.group.trim().toUpperCase(),
-      program: payload.program.trim().toUpperCase(),
-      teacherMoodleUser: payload.teacherMoodleUser.trim().toLowerCase(),
-      teacherName: this.normalizeName(payload.teacherName),
-      sharedGroups: this.normalizeList(payload.sharedGroups),
-      sharedPrograms: this.normalizeList(payload.sharedPrograms),
-      studentEnrollments: payload.studentEnrollments.trim(),
-    };
-    const expectedShared = expected.sharedGroups.length > 0;
-
-    await this.withFirestoreTimeout(
-      this.updateDocument(id, {
-        ...expected,
-        shared: expectedShared,
-        updatedBy: payload.updatedBy,
-        updatedByName: payload.updatedByName,
-        updatedByRole: payload.updatedByRole,
-        updatedAt: new Date().toISOString(),
-      }),
-      ASSIGNMENT_SAVE_TIMEOUT_MS,
-      'Firestore no confirmo la actualizacion operativa de la asignacion. Revisa conexion e intenta de nuevo.',
-    );
-
-    await this.withFirestoreTimeout(
-      waitForPendingWrites(this.firestore),
-      ASSIGNMENT_VERIFY_TIMEOUT_MS,
-      'Firestore no confirmo los cambios operativos de la asignacion. Revisa conexion e intenta de nuevo.',
-    );
-
-    const snapshot = await this.withFirestoreTimeout(
-      getDocFromServer(doc(this.firestore, this.collectionPath, id)),
-      ASSIGNMENT_VERIFY_TIMEOUT_MS,
-      'No se pudo verificar la actualizacion operativa en Firestore.',
-    );
-
-    if (!snapshot.exists()) {
-      throw new Error('Firestore no devolvio la asignacion actualizada.');
-    }
-
-    const saved = snapshot.data();
-    const savedSharedGroups = this.normalizeList(Array.isArray(saved['sharedGroups']) ? saved['sharedGroups'] : []);
-    const savedSharedPrograms = this.normalizeList(Array.isArray(saved['sharedPrograms']) ? saved['sharedPrograms'] : []);
-    if (saved['group'] !== expected.group
-      || saved['program'] !== expected.program
-      || saved['teacherMoodleUser'] !== expected.teacherMoodleUser
-      || saved['studentEnrollments'] !== expected.studentEnrollments
-      || saved['shared'] !== expectedShared
-      || savedSharedGroups.join('|') !== expected.sharedGroups.join('|')
-      || savedSharedPrograms.join('|') !== expected.sharedPrograms.join('|')) {
-      throw new Error('Firestore no devolvio los cambios operativos esperados.');
-    }
+  async updateAssignmentOperationalData(id:string,payload:AssignmentOperationalUpdatePayload):Promise<void>{
+    const item=this.assignments().find(x=>x.id===id);if(!item)throw Error('Actualiza la asignación.');
+    if(payload.expectedRevision!==undefined && payload.expectedRevision!==(item.revision??0))throw Error('CONFLICTO_VERSION: actualiza y vuelve a confirmar.');
+    const edits:Record<string,unknown>={};
+    for(const key of ['group','teacherMoodleUser','sharedGroups','studentEnrollments'] as const)if(JSON.stringify(payload[key])!==JSON.stringify(item[key]))edits[key]=payload[key];
+    if(!Object.keys(edits).length)return;
+    await this.operations.execute(this.operations.prepare('assignment.edit',{targetId:id,expectedRevision:payload.expectedRevision??item.revision??0,payload:edits,reason:payload.reason??''}));
   }
-
-  async updateAssignmentAdditionalEnrollments(
-    id: string,
-    payload: AssignmentAdditionalEnrollmentsUpdatePayload,
-  ): Promise<void> {
-    const expectedEnrollments = payload.studentEnrollments.trim();
-
-    await this.withFirestoreTimeout(
-      this.updateDocument(id, {
-        studentEnrollments: expectedEnrollments,
-        updatedBy: payload.updatedBy,
-        updatedByName: payload.updatedByName,
-        updatedByRole: payload.updatedByRole,
-        updatedAt: new Date().toISOString(),
-      }),
-      ASSIGNMENT_SAVE_TIMEOUT_MS,
-      'Firestore no confirmo la actualizacion de las matriculas adicionales. Revisa conexion e intenta de nuevo.',
-    );
-
-    await this.withFirestoreTimeout(
-      waitForPendingWrites(this.firestore),
-      ASSIGNMENT_VERIFY_TIMEOUT_MS,
-      'Firestore no confirmo las matriculas adicionales. Revisa conexion e intenta de nuevo.',
-    );
-
-    const snapshot = await this.withFirestoreTimeout(
-      getDocFromServer(doc(this.firestore, this.collectionPath, id)),
-      ASSIGNMENT_VERIFY_TIMEOUT_MS,
-      'No se pudo verificar la actualizacion de matriculas en Firestore.',
-    );
-
-    if (!snapshot.exists() || snapshot.data()['studentEnrollments'] !== expectedEnrollments) {
-      throw new Error('Firestore no devolvio las matriculas adicionales esperadas.');
-    }
+  async updateAssignmentAdditionalEnrollments(id:string,payload:AssignmentAdditionalEnrollmentsUpdatePayload):Promise<void>{
+    const item=this.assignments().find(x=>x.id===id);if(!item)throw Error('Actualiza la asignación.');
+    await this.operations.execute(this.operations.prepare('enrollment.edit',{targetId:id,expectedRevision:payload.expectedRevision??item.revision??0,payload:{studentEnrollments:payload.studentEnrollments}}));
+  }
+  async linkGroup(item:AcademicAssignment,group:string,reason:string,legacy?:{id:string;revision?:number}):Promise<void>{
+    await this.operations.execute(this.operations.prepare('share.link',{targetId:item.id,expectedRevision:item.revision??0,payload:{group},reason,
+      ...(legacy?{legacyRequestId:legacy.id,expectedLegacyRevision:legacy.revision??0}:{})}));
+  }
+  async unlinkGroup(item:AcademicAssignment,group:string,reason:string):Promise<void>{
+    await this.operations.execute(this.operations.prepare('share.unlink',{targetId:item.id,expectedRevision:item.revision??0,payload:{group},reason}));
+  }
+  async confirmMoodle(item:AcademicAssignment,reason:string):Promise<void>{
+    await this.operations.execute(this.operations.prepare('moodle.confirm',{targetId:item.id,expectedRevision:item.revision??0,expectedMoodleVersion:item.versionConciliacionMoodle??0,reason}));
   }
 
   async deleteAssignments(ids: string[], payload: DeleteAssignmentPayload): Promise<void> {
@@ -440,6 +347,7 @@ export class AssignmentsRepository extends FirestoreRepository<AcademicAssignmen
   }
 
   private isActiveLoadedAssignmentForMoodle(assignment: AcademicAssignment): boolean {
+    if(assignment.moodleRetirement?.requiresReconciliation)return false;
     const lifecycle = assignment as unknown as Record<string, unknown>;
     const status = String(
       lifecycle['status']

@@ -1,0 +1,24 @@
+{
+  "functions": [{
+    "source": "functions",
+    "codebase": "default",
+    "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+  }],
+  "firestore": {"rules": "deployment/r04/firestore.rules"},
+  "hosting": {
+    "site": "spai-6ef68",
+    "public": "dist/r04-release/browser",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      {"source": "/index.html", "headers": [
+        {"key":"Cross-Origin-Opener-Policy","value":"same-origin-allow-popups"},
+        {"key":"Cache-Control","value":"no-cache, no-store, must-revalidate"}
+      ]},
+      {"source":"**","headers":[
+        {"key":"Cross-Origin-Opener-Policy","value":"same-origin-allow-popups"},
+        {"key":"Cache-Control","value":"no-cache"}
+      ]}
+    ],
+    "rewrites": [{"source":"**","destination":"/index.html"}]
+  }
+}

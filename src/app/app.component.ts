@@ -1,4 +1,4 @@
-import { hasAccess } from './features/users/data/module-permission.service';
+import { canOpenPrivateRecovery, hasAccess } from './features/users/data/module-permission.service';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -11,11 +11,14 @@ import {
   SystemNotificationsRepository,
 } from './core/data/system-notifications.repository';
 import { UserSessionService } from './core/auth/user-session.service';
+import { demoDisplayName } from './core/data/demo-display-name';
+import { notificationPresentation } from './core/data/notification-display';
 import { LoginPageComponent } from './features/auth/pages/login-page/login-page.component';
 import { CyclesRepository } from './features/cycles/data/cycles.repository';
 import { SystemRequestsRepository } from './features/system-requests/data/system-requests.repository';
 import { AppUser, ModuleAccess } from './features/users/data/users.repository';
 import { ConfirmationDialogComponent } from './shared/confirmation/confirmation-dialog.component';
+import { SystemsNavigationComponent } from './shared/navigation/systems-navigation.component';
 
 interface NavItem {
   label: string;
@@ -47,11 +50,12 @@ const ACADEMIC_COORDINATION_NAV_MODULES: ReadonlyArray<keyof ModuleAccess> = [
 
 @Component({
   selector: 'spai-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LoginPageComponent, ConfirmationDialogComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LoginPageComponent, ConfirmationDialogComponent, SystemsNavigationComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
 })
 export class AppComponent {
+  readonly notificationPresentation = notificationPresentation;
   private readonly cyclesRepository = inject(CyclesRepository);
   private readonly authService = inject(AuthService);
   private readonly inactivityLogoutService = inject(InactivityLogoutService);
@@ -59,14 +63,18 @@ export class AppComponent {
   private readonly systemNotificationsRepository = inject(SystemNotificationsRepository);
   private readonly systemRequestsRepository = inject(SystemRequestsRepository);
   private readonly userSessionService = inject(UserSessionService);
-  private readonly isHeaderCollapsedSignal = signal(false);
   private readonly isProfileMenuOpenSignal = signal(false);
   private readonly isNotificationsMenuOpenSignal = signal(false);
   private readonly captureCloseAlertDismissedSignal = signal(false);
   private readonly captureCloseAlertStoragePrefix = 'spai:capture-close-alert:';
-  private readonly currentPath = toSignal(this.router.events.pipe(filter(event => event instanceof NavigationEnd), map(event => event.urlAfterRedirects)), { initialValue: window.location.pathname });
+  // Preserve the selected Moodle tab when authentication is restored after refresh.
+  // Authorization still evaluates the path without query parameters.
+  private readonly currentPath = toSignal(this.router.events.pipe(filter(event => event instanceof NavigationEnd), map(event => event.urlAfterRedirects)), { initialValue: window.location.pathname + window.location.search + window.location.hash });
   readonly authorizationReady = this.userSessionService.authorizationReady;
-  readonly routeSession = this.userSessionService.session;
+  // A server-confirmed snapshot with unchanged values must not destroy an open
+  // route/modal after reconnection. Any identity or profile change still resets
+  // the route and its private state; this is not a UID-only authorization key.
+  readonly routeSession = computed(() => JSON.stringify(this.userSessionService.session()));
   readonly canRenderRoute = computed(() => this.authorizationReady() && canAccessModulePath(this.currentPath(), this.userSessionService.session()?.appUser));
 
   readonly isAuthenticated = this.authService.isAuthenticated;
@@ -74,7 +82,9 @@ export class AppComponent {
   readonly hasActiveAccess = computed(
     () => { const user = this.userSessionService.session()?.appUser; return this.isAuthenticated() && user?.status === 'Activo' && user.permissionSchemaVersion === 2 && !user.identityAliasOf; },
   );
-  readonly isHeaderCollapsed = this.isHeaderCollapsedSignal.asReadonly();
+  readonly usesSystemsNavigation = computed(() =>
+    ['ADMIN_GENERAL', 'ADMIN_OPERATIVO'].includes(this.userSessionService.session()?.appUser?.baseRole ?? ''),
+  );
   readonly isProfileMenuOpen = this.isProfileMenuOpenSignal.asReadonly();
   readonly isNotificationsMenuOpen = this.isNotificationsMenuOpenSignal.asReadonly();
   readonly systemNotifications = this.systemNotificationsRepository.notifications;
@@ -125,11 +135,12 @@ export class AppComponent {
       return [];
     }
 
-    return this.navItems.filter(item => hasAccess(appUser, item.moduleKey));
+    return this.navItems.map(item=>item.moduleKey==='bitacora'&&!hasAccess(appUser,'bitacora')&&canOpenPrivateRecovery(appUser)
+      ?{...item,path:'/bitacora/recuperacion'}:item).filter(item => canAccessModulePath(item.path, appUser));
   });
   readonly userInitials = computed(() => {
     const session = this.userSessionService.session();
-    const source = session?.appUser?.name ?? session?.displayName ?? 'Usuario SPAI';
+    const source = demoDisplayName(session?.appUser?.name ?? session?.displayName ?? 'Usuario SPAI', session?.authUid, session?.appUser?.baseRole);
 
     return source
       .split(' ')
@@ -141,7 +152,7 @@ export class AppComponent {
   });
   readonly userDisplayName = computed(() => {
     const session = this.userSessionService.session();
-    const name = session?.appUser?.name ?? session?.displayName ?? 'Usuario SPAI';
+    const name = demoDisplayName(session?.appUser?.name ?? session?.displayName ?? 'Usuario SPAI', session?.authUid, session?.appUser?.baseRole);
 
     return name;
   });
@@ -357,6 +368,7 @@ export class AppComponent {
       '/ligas-meet',
       '/moodle',
       '/bitacora',
+      '/bitacora/recuperacion',
     ].includes(path);
   }
 
@@ -393,7 +405,7 @@ export class AppComponent {
   }
 
   isAuditRoute(): boolean {
-    return this.router.url.split('?')[0].replace(/\/+$/, '') === '/bitacora';
+    return this.router.url.split('?')[0].replace(/\/+$/, '').startsWith('/bitacora');
   }
 
   isSystemsDashboardRoute(): boolean {
@@ -421,8 +433,7 @@ export class AppComponent {
     void this.router.navigate(['/']);
   }
 
-  toggleHeader(): void {
-    this.isHeaderCollapsedSignal.update((isCollapsed) => !isCollapsed);
+  closeAccountMenus(): void {
     this.isProfileMenuOpenSignal.set(false);
     this.isNotificationsMenuOpenSignal.set(false);
   }
@@ -468,7 +479,9 @@ export class AppComponent {
       const appUser = this.userSessionService.session()?.appUser;
 
       if (appUser && !this.canAccessPath('/solicitudes', appUser)) {
-        void this.router.navigate(['/']);
+        if (appUser.baseRole==='COORDINACION_ACADEMICA' && hasAccess(appUser,'dashboard') && hasAccess(appUser,'solicitudes')) {
+          void this.router.navigate(['/'], {queryParams:{seguimiento:notification.entityId}});
+        } else { void this.router.navigateByUrl(firstAuthorizedPath(appUser)); }
         return;
       }
 
@@ -528,6 +541,6 @@ export class AppComponent {
     { label: 'Solicitudes', path: '/solicitudes', moduleKey: 'solicitudes', icon: 'M22 2 11 13M22 2l-7 20-4-9-9-4z' },
     { label: 'Ligas Meet', path: '/ligas-meet', moduleKey: 'ligasMeet', icon: 'M15 10l5-3v10l-5-3v4H4V6h11z' },
     { label: 'Moodle', path: '/moodle', moduleKey: 'moodle', icon: 'M3 9l9-5 9 5-9 5zM7 12v4c3 2 7 2 10 0v-4' },
-    { label: 'Bitacora', path: '/bitacora', moduleKey: 'bitacora', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+    { label: 'Bitácora', path: '/bitacora', moduleKey: 'bitacora', icon: 'M6 2h12v20H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM8 2v20M11 7h4M11 11h4M11 15h3' },
   ];
 }

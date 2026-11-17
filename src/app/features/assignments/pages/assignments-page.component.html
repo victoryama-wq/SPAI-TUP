@@ -1,3 +1,16 @@
+<spai-r03-operation-notice queryKey="asignaciones" [refreshQuery]="refreshR03Query" />
+@if(deletionFlow.notice()&&!deletionTarget){
+  @if(!deletionFlow.unknown()&&!deletionFlow.error()){<spai-confirmation-toast [message]="deletionFlow.notice()" />}
+  @else{<p role="status" class="feedback standalone-feedback">{{deletionFlow.notice()}}</p>}
+}
+@if(deletionFlow.unknown()&&!deletionTarget){
+  <div class="feedback standalone-feedback" role="status">
+    <span>La baja aún no tiene resultado confirmado.</span>
+    <button type="button" [disabled]="deletionFlow.busy()" (click)="recoverDeletionResult(false)">Consultar resultado</button>
+    <button type="button" [disabled]="deletionFlow.busy()" (click)="recoverDeletionResult(true)">Reintentar mismo intento</button>
+    @if(deletionFlow.error()){<p role="alert">{{deletionFlow.error()}}</p>}
+  </div>
+}
 
 @if (cycleUpdating()) { <p role="status" class="feedback standalone-feedback">Actualizando el estado autorizado…</p> }
 @if (cycleRefreshError()) {
@@ -228,7 +241,7 @@
       }
       <tbody>
         @for (assignment of paginatedAssignments(); track assignment.id) {
-          <tr>
+          <tr [class.pending-deletion-row]="!!assignment.pendingDeletionRequestId">
             @if (!isEnglishTab()) {
               <td data-label="ID Moodle">
                 <strong class="moodle-id" [class.propedeutic-id]="isPropedeuticAssignment(assignment)">
@@ -309,6 +322,16 @@
               <span class="status-badge" [ngClass]="statusClass(assignment.status, assignment)">
                 {{ statusLabel(assignment.status, assignment) }}
               </span>
+              @if(assignment.pendingDeletionRequestId){<small class="pending-deletion-note" role="status">Baja solicitada · asignación inhabilitada</small>}
+              @if (assignment.moodleIdFollowUp; as follow) {
+                @if (idFollowUpPath(assignment); as path) {
+                  <a class="id-follow-up id-follow-up-link" [routerLink]="[path]" [queryParams]="{seguimiento:follow.requestId}"
+                    [attr.aria-label]="idFollowUpLabel(follow) + ': ver solicitud de ' + assignment.moodleId"
+                    title="Ver la solicitud de esta corrección">{{idFollowUpLabel(follow)}}</a>
+                } @else {<small class="id-follow-up" role="status">{{idFollowUpLabel(follow)}}</small>}
+              }
+              @if (assignment.estadoConciliacionMoodle === 'PENDIENTE_ACTUALIZACION_MOODLE' && !assignment.moodleIdFollowUp) {<small>En actualización Moodle · v{{assignment.versionConciliacionMoodle}}</small>}
+              @if (assignment.estadoConciliacionMoodle === 'ACTUALIZACION_MOODLE_REALIZADA') {<small>Actualización Moodle realizada</small>}
             </td>
             @if (canManageAssignments()) {
               <td data-label="Acciones">
@@ -318,7 +341,7 @@
                     class="icon-row-action"
                     [disabled]="!canEditAssignment(assignment)"
                     aria-label="Editar asignacion"
-                    title="Editar asignacion"
+                    [title]="assignment.pendingDeletionRequestId ? 'Baja pendiente: edición inhabilitada hasta resolución de Sistemas' : 'Editar asignacion'"
                     (click)="editAssignment(assignment)"
                   >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -330,7 +353,8 @@
                     class="icon-row-action danger-row-action"
                     [disabled]="!canDeleteAssignment(assignment)"
                     aria-label="Eliminar asignacion"
-                    title="Eliminar asignacion"
+                    [attr.aria-describedby]="reviewDeletionGuidance(assignment) ? 'deletion-guidance-' + assignment.id : null"
+                    [title]="reviewDeletionGuidance(assignment) || (assignment.pendingDeletionRequestId ? 'Baja pendiente: espera la resolución de Sistemas' : (assignment.status==='EN_CAPTURA' && isSharedFromAnotherCoordination(assignment) ? 'Retirar únicamente tu vínculo' : 'Eliminar asignacion'))"
                     (click)="deleteAssignment(assignment)"
                   >
                     <svg viewBox="0 0 24" aria-hidden="true">
@@ -338,6 +362,9 @@
                     </svg>
                   </button>
                 </div>
+                @if (reviewDeletionGuidance(assignment); as guidance) {
+                  <small class="assignment-deletion-guidance" [id]="'deletion-guidance-' + assignment.id">{{ guidance }}</small>
+                }
               </td>
             }
           </tr>
@@ -389,10 +416,42 @@
   </div>
 </section>
 
+@if (idModal; as m) {
+  <div class="modal-backdrop" (keydown.escape)="closeIdCorrection()" (click)="closeIdCorrection()">
+    <section class="modal-panel id-correction-modal" role="dialog" aria-modal="true" aria-labelledby="id-correction-title" aria-describedby="id-correction-description" (click)="$event.stopPropagation()">
+      <header class="modal-header"><div><span>Asignaciones · Corrección controlada</span><h3 id="id-correction-title">Corregir ID Moodle</h3>
+        <p id="id-correction-description">Revisa el identificador y documenta el motivo del cambio.</p></div>
+        <button class="close-action" aria-label="Cerrar" type="button" [disabled]="idBusy" (click)="closeIdCorrection()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"></path></svg></button></header>
+      <div class="assignment-form id-correction-form">
+        <div class="id-correction-summary"><span>Asignación</span><strong>{{m.item.subjectId}} · {{m.item.subjectName}}</strong>
+          <p>{{m.item.group}} · {{m.item.program}}</p><small>Ciclo {{m.item.cycle}} · {{statusLabel(m.item.status,m.item)}}</small></div>
+        <div class="id-change-fields">
+          <label><span>ID actual</span><input readonly [value]="m.item.moodleId" /></label>
+          <svg class="id-change-direction" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"></path></svg>
+          <label><span>Nuevo ID Moodle</span><input #correctionInput [(ngModel)]="proposedId" maxlength="180" autocomplete="off" [disabled]="idBusy" /></label>
+        </div>
+        <label class="id-correction-reason"><span>Motivo de la corrección</span><textarea [(ngModel)]="idReason" maxlength="1000" rows="3" [disabled]="idBusy" placeholder="Explica por qué debe corregirse el identificador."></textarea></label>
+        @if(normalizedProposedId()){<div class="id-correction-preview"><span>Corrección a guardar</span><strong>{{m.item.moodleId}} → {{normalizedProposedId()}}</strong></div>}
+        <aside class="id-correction-consequence" [class.moodle-adjustment-required]="m.item.status==='CARGADO_MOODLE'">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 18H2L12 3ZM12 9v4m0 4h.01"></path></svg>
+          <div>
+            @if(m.item.status==='CARGADO_MOODLE'){<strong>Requiere ajuste en Moodle</strong><p>Esta asignación ya está cargada en Moodle. La corrección cambiará su identificador sólo en SPAI. También será necesario ajustar el curso en Moodle por parte del área de Sistemas.</p>}
+            @else if(m.item.status==='EN_REVISION'){<strong>Se enviará a revisión</strong><p>Se conservará En revisión. Sistemas recibirá una solicitud para revisar el nuevo ID.</p>}
+            @else{<strong>Cambio con trazabilidad</strong><p>Se registrará el motivo en bitácora y se enviará un aviso informativo a Sistemas.</p>}
+          </div>
+        </aside>
+        @if(idError){<p class="feedback has-errors" role="alert">{{idError}}</p>}
+      </div>
+      <div class="modal-actions"><button class="secondary-action" type="button" [disabled]="idBusy" (click)="closeIdCorrection()">Cancelar</button>
+       <button class="primary-action" type="button" [disabled]="idBusy||!!operations.unknown()||!normalizedProposedId()||idReason.trim().length<4" (click)="saveIdCorrection()">Confirmar corrección</button></div>
+    </section>
+  </div>
+}
 @if (isAssignmentModalOpen) {
-  <div class="modal-backdrop" role="presentation" (click)="!isSavingAssignment && closeAssignmentModal()">
+  <div class="modal-backdrop" [hidden]="!!idModal" role="presentation" (click)="!isSavingAssignment && closeAssignmentModal()">
     <section
       class="modal-panel"
+      [class.assignment-editor-modal]="!!editingAssignmentId"
       role="dialog"
       aria-modal="true"
       aria-labelledby="assignment-title"
@@ -404,6 +463,7 @@
           <h3 id="assignment-title">{{ modalTitle }}</h3>
         </div>
         <button
+          #editorClose
           class="close-action"
           type="button"
           aria-label="Cerrar"
@@ -428,7 +488,7 @@
       >
         @if (isAcademicCoordinatorOperationalEdit()) {
           <p class="coordination-edit-notice">
-            Puedes actualizar el docente, el grupo base, los grupos compartidos y las matrículas adicionales, incluso si la asignación ya fue cargada en Moodle. La materia, el ID Moodle y el estatus quedan protegidos; Sistemas recibirá una notificación de los cambios.
+            Puedes actualizar el docente, el grupo base, los grupos compartidos y las matrículas adicionales. Guardar estos cambios no modifica la materia, el ID Moodle ni el estado de la asignación.
           </p>
         }
         @if (isAcademicCoordinatorEnrollmentOnlyEdit()) {
@@ -443,6 +503,27 @@
               placeholder="Una matrícula por línea o separadas por coma"
             ></textarea>
           </label>
+        }
+        @if (editingAssignmentId) {
+          @let item = assignmentById(editingAssignmentId);
+          <div class="edit-moodle-identity wide-field">
+            <div class="editor-id-control">
+            <label><span>ID Moodle</span><input readonly [value]="item && (item.revision ?? 0) >= editingRevision ? item.moodleId : assignmentForm.moodleId" /></label>
+            @if (item) {
+              @if (canCorrectId(item)) {
+                <button #correctionTrigger type="button" class="secondary-action warning-id-action" aria-label="Corregir ID Moodle" title="Corregir ID Moodle" [disabled]="isSavingAssignment || !!operations.unknown()" (click)="openIdCorrection(item)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 18H2L12 3ZM12 9v4m0 4h.01"></path></svg><span class="correction-icon-tooltip" aria-hidden="true">Corregir ID Moodle</span></button>
+              }
+            }
+            </div>
+            @if (item) {
+              <div class="editor-assignment-state"><span>Estado</span><strong class="status-badge" [class]="statusClass(item.status,item)">{{statusLabel(item.status,item)}}</strong></div>
+              @if (item.moodleIdFollowUp; as follow) {<small class="id-follow-up" role="status">{{idFollowUpLabel(follow)}}</small>}
+            }
+            @if (idEditorNotice) {<small class="edit-id-notice" role="status">{{idEditorNotice}}</small>}
+            @if (operations.unknown() || operations.readRetryKey()==='asignaciones') {
+              <spai-r03-operation-notice queryKey="asignaciones" [refreshQuery]="refreshR03Query" />
+            }
+          </div>
         }
         @if (modeTab() === 'Especiales') {
           <div class="special-type-controls" role="group" aria-label="Tipo de asignacion especial">
@@ -566,16 +647,13 @@
             <strong class="readonly-status">{{ statusLabel(assignmentForm.status) }}</strong>
           </label>
         } @else {
-          <label class="moodle-id-field">
-            <span>{{ assignmentForm.propedeutic ? 'ID Moodle' : 'ID Moodle *' }}</span>
-            <input
-              type="text"
-              [(ngModel)]="assignmentForm.moodleId"
-              [disabled]="assignmentForm.propedeutic || hasLockedAssignmentIdentity()"
-              [class.locked-input]="assignmentForm.propedeutic || hasLockedAssignmentIdentity()"
-              placeholder="asignatura-123"
-            />
-          </label>
+          @if (!editingAssignmentId) {
+            <label class="moodle-id-field">
+              <span>{{ assignmentForm.propedeutic ? 'ID Moodle' : 'ID Moodle *' }}</span>
+              <input type="text" [(ngModel)]="assignmentForm.moodleId" [disabled]="assignmentForm.propedeutic"
+                [class.locked-input]="assignmentForm.propedeutic" placeholder="asignatura-123" />
+            </label>
+          }
           <div class="subject-field combo-label">
             <span>Materia *</span>
             <div class="combo-control" [class.open]="isComboOpen('subject')">
@@ -741,7 +819,8 @@
               }
             </div>
           </div>
-          <div class="assignment-state-row">
+          <section class="assignment-sharing" [class.editor-sharing-section]="!!editingAssignmentId" [class.has-shared-groups]="assignmentForm.shared">
+          <div class="assignment-state-row" [class.edit-sharing-controls]="!!editingAssignmentId">
             <label class="toggle-row shared-toggle compact-shared-toggle">
               <input
                 type="checkbox"
@@ -751,12 +830,22 @@
               />
               <span>Clase compartida</span>
             </label>
+            @if (editingAssignmentId && assignmentForm.shared) {
+              <label class="shared-count-field">
+                <span>N.º de grupos</span>
+                <select [ngModel]="assignmentForm.sharedGroupCount" [disabled]="lockedShareGroups().length > 0" (ngModelChange)="onSharedGroupCountChange($event)">
+                  <option [ngValue]="0" disabled>Elegir</option>
+                  @for (count of sharedGroupCountOptions(); track count) {<option [ngValue]="count">{{count}}</option>}
+                </select>
+              </label>
+            }
             <label class="fixed-status-field">
               <span>Estado</span>
               <strong class="readonly-status">{{ statusLabel(assignmentForm.status) }}</strong>
             </label>
           </div>
           @if (assignmentForm.shared) {
+            @if (!editingAssignmentId) {
             <label class="shared-count-field">
               <span>Con cuantos grupos *</span>
               <select
@@ -770,6 +859,7 @@
                 }
               </select>
             </label>
+            }
             <div class="share-group-panel shared-picker-field">
               <div class="share-group-summary">
                 <span>Grupos compartidos</span>
@@ -819,6 +909,7 @@
               </div>
             </div>
           }
+          </section>
         }
         @if (!isEnglishForm()) {
           <details class="assignment-details wide-field">
@@ -834,7 +925,10 @@
                   ></textarea>
                 </label>
               }
-              <label>
+@if (canSeeAllAssignments()) {
+  <label><span>Motivo de cambio / vinculación</span><input [(ngModel)]="operationReason" name="r03Reason" placeholder="Requerido para cambiar vínculos" /></label>
+}
+<label>
                 <span>Observaciones</span>
                 <textarea [(ngModel)]="assignmentForm.observations" rows="4"></textarea>
               </label>
@@ -879,6 +973,69 @@
           {{ isSavingAssignment ? 'Guardando...' : submitLabel }}
         </button>
       </div>
+    </section>
+  </div>
+}
+@if(deletionTarget;as target){
+  @let loaded = isLoadedDeletion(target);
+  @let direct = loaded || target.status==='EN_CAPTURA';
+  <div class="r04-request-backdrop">
+    <section class="r04-request-dialog" role="dialog" aria-modal="true" aria-labelledby="r04-request-title">
+      <header class="r04-request-header">
+        <span>Gestión de asignaciones</span>
+        <h2 id="r04-request-title">{{loaded ? 'Baja recuperable en SPAI' : direct ? 'Baja definitiva en SPAI' : 'Solicitar baja de asignación'}}</h2>
+      </header>
+      <div class="r04-request-body">
+        <div class="r04-request-identity">
+          <div class="r04-request-subject">
+            <strong>{{target.subjectName}}</strong>
+            <span class="status-badge" [ngClass]="statusClass(target.status, target)">{{statusLabel(target.status, target)}}</span>
+          </div>
+          <dl>
+            <div><dt>ID Moodle</dt><dd>{{target.moodleId}}</dd></div>
+            <div><dt>Grupo</dt><dd>{{target.group}}@if(target.cycle && !(target.group || '').startsWith(target.cycle + ' ')){ · Ciclo {{target.cycle}}}</dd></div>
+          </dl>
+        </div>
+        <div class="r04-request-impact">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5m0 3h.01" stroke-linecap="round" />
+          </svg>
+          <div>
+            <strong>{{loaded ? 'Retiro en Moodle pendiente' : direct ? 'No se podrá restaurar' : 'Carga en Moodle bloqueada'}}</strong>
+            @if(loaded){
+              <p>La asignación pasa a Recuperación privada. Si el curso sigue en uso, no se puede confirmar su retiro.</p>
+            }@else if(direct){
+              @if(target.shared || target.sharedGroups?.length){
+                <p>Se retirará la clase completa, incluidos sus vínculos. No se guardará una copia en la papelera.</p>
+              }@else{
+                <p>La asignación no pasará a la papelera. No se modifica Moodle.</p>
+              }
+            }@else{
+              <p>La asignación sigue en revisión; no se puede exportar para carga ni marcar como cargada hasta que Sistemas resuelva.</p>
+            }
+          </div>
+        </div>
+        <label class="r04-request-reason" for="r04-deletion-reason">
+          <span>Motivo de la baja <span class="r04-request-required">Obligatorio</span></span>
+          <textarea id="r04-deletion-reason" [attr.aria-label]="direct ? 'Motivo de la baja' : 'Motivo de solicitud de baja'"
+            [(ngModel)]="deletionReason" maxlength="2000" rows="3" placeholder="Escribe un motivo breve" required></textarea>
+        </label>
+        @if(direct){
+          <label class="r04-loaded-confirm"><input type="checkbox" [(ngModel)]="deletionConfirmed"/>{{loaded?'Confirmo la baja en SPAI sin modificar Moodle.':'Confirmo la baja definitiva en SPAI, sin recuperación.'}}</label>
+        }
+        @if(deletionError||deletionFlow.error()){<p class="r04-request-error" role="alert">{{deletionError||deletionFlow.error()}}</p>}
+        @if(deletionFlow.unknown()){
+          <div class="r04-request-retry">
+            <button type="button" (click)="recoverDeletionResult(false)" [disabled]="deletionFlow.busy()">Consultar resultado</button>
+            <button type="button" (click)="recoverDeletionResult(true)" [disabled]="deletionFlow.busy()">Reintentar mismo intento</button>
+          </div>
+        }
+      </div>
+      <footer class="r04-request-actions">
+        <button type="button" (click)="deletionTarget=null" [disabled]="deletionFlow.busy()">Cancelar</button>
+        <button type="button" class="r04-request-primary" (click)="requestReviewDeletion()"
+          [disabled]="deletionFlow.busy()||!!deletionFlow.unknown()||deletionReason.trim().length<4||(direct&&!deletionConfirmed)">{{direct ? 'Confirmar baja en SPAI' : 'Confirmar solicitud de baja'}}</button>
+      </footer>
     </section>
   </div>
 }

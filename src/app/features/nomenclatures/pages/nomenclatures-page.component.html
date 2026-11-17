@@ -1,3 +1,31 @@
+@if (programOperations.journalError()) {
+  <div class="form-note" role="alert">No se pudo recuperar un intento de catálogo; solicita revisión antes de escribir.</div>
+}
+@if (programOperations.pending(); as pendingProgram) {
+  <div class="form-note" role="status">Hay una operación de catálogo pendiente de aclarar. Folio: {{ pendingProgram.command.operationId }}
+    <button type="button" [disabled]="programOperations.busy()" (click)="retryProgramOperation()">Reintentar el mismo intento</button>
+  </div>
+}
+@if (canManageNomenclatures()) {
+  @if (nomenclatureBatch.error()) {
+    <div class="form-note" role="alert">{{ nomenclatureBatch.error() }}
+      <button type="button" [disabled]="nomenclatureBatch.loading()" (click)="refreshNomenclatureBatches()">Reintentar consulta</button>
+    </div>
+  }
+  @if (nomenclatureBatch.batches().length) {
+    <section class="form-note" aria-label="Lotes de nomenclaturas">
+      <strong>Lotes de nomenclaturas</strong>
+      @for (batch of nomenclatureBatch.batches(); track batch.batchId) {
+        <div>Folio {{ batch.batchId }} · {{ nomenclatureBatchLabel(batch.state) }} · validadas {{ batch.validated }}/{{ batch.total }} · confirmadas {{ batch.next }}/{{ batch.total }}
+          @if (batch.failure; as failure) { <span> · Fila {{ failure.index + 2 }}: {{ failure.message }}</span> }
+          @if (batch.state === 'VALIDANDO' || batch.state === 'LISTO' || batch.state === 'EJECUTANDO') {
+            <button type="button" [disabled]="nomenclatureBatch.busy() || nomenclatureBatch.loading()" (click)="resumeNomenclatureBatch(batch.batchId)">Reanudar lote</button>
+          }
+        </div>
+      }
+    </section>
+  }
+}
 @if (!directoryReady()) {
   <section class="form-note" [attr.aria-busy]="directoryReadState() === 'loading'" [attr.role]="directoryReadState() === 'error' || directoryReadState() === 'denied' ? 'alert' : 'status'">{{ directoryReadMessage() }}</section>
 } @else {
@@ -25,7 +53,7 @@
             <path class="upload-arrow" d="M34 45V35h-5l9-9 9 9h-5v10z"></path>
           </svg>
           <span class="icon-action-label">Cargar archivo</span>
-          <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" />
+          <input type="file" accept=".csv,text/csv" [disabled]="csvImportBusy || programOperations.busy() || !!programOperations.pending() || nomenclatureBatch.busy() || nomenclatureBatch.loading() || !!nomenclatureBatch.error()" (change)="importCsv($event)" />
         </label>
         <button
           class="icon-template-action"

@@ -1,0 +1,55 @@
+<dialog #dialog class="id-attention-dialog" aria-labelledby="id-attention-title" (cancel)="close($event)">
+  <header class="modal-header">
+    <h3 id="id-attention-title">{{ editable() ? 'Atender solicitud de ID' : 'Solicitud de ID Moodle' }}</h3>
+    <button class="close-action" type="button" aria-label="Cerrar" autofocus [disabled]="busy()" (click)="close()">×</button>
+  </header>
+  <div class="id-attention-body">
+    @if (request(); as item) {
+      <div class="id-attention-summary">
+        <div class="summary-heading">
+          <strong>{{ assignmentLabel() || 'Seguimiento de ID Moodle' }}</strong>
+          <span class="request-status" [class.attended]="item.status === 'ATENDIDA'">{{ statusLabels[item.status] }}</span>
+        </div>
+        <p>Ciclo {{ item.cycle }} · {{ item.requestedByName }}</p>
+        <dl>
+          <div><dt>ID anterior</dt><dd>{{ item.idCorrection.previousId }}</dd></div>
+          <div><dt>ID corregido</dt><dd>{{ item.idCorrection.newId }}</dd></div>
+        </dl>
+        <p><strong>Motivo de la corrección:</strong> {{ item.idCorrection.reason || 'No registrado' }}</p>
+        <p class="request-id">Folio: {{ item.id }}</p>
+      </div>
+      @if (editable()) {
+        <label class="id-attention-check">
+          <input type="checkbox" [ngModel]="checked()" (ngModelChange)="checked.set($event)" [disabled]="busy() || needsRefresh()" />
+          {{ item.followUpKind === 'ACTUALIZACION' ? 'Confirmo el ajuste en Moodle' : 'Confirmo la revisión del ID' }}
+        </label>
+        <label class="response-field">
+          <span><span id="id-attention-reason">Motivo obligatorio</span> <span class="id-required-mark" aria-hidden="true">*</span></span>
+          <textarea rows="3" maxlength="1000" required aria-labelledby="id-attention-reason" [ngModel]="reason()"
+            (ngModelChange)="reason.set($event)" [disabled]="busy() || needsRefresh()" placeholder="Escribe el motivo"></textarea>
+        </label>
+        <p class="id-attention-note">SPAI registra tu declaración. No verifica Moodle ni confirma la matrícula u otros cambios.</p>
+      } @else if (item.systemResponse) {
+        <p><strong>Respuesta de Sistemas:</strong> {{ item.systemResponse }}</p>
+      } @else {
+        <p class="id-attention-note">{{ stillCurrent() ? 'Esta solicitud está disponible sólo para consulta.' : 'El seguimiento cambió. Vuelve a abrir Cambios pendientes para revisar el folio vigente.' }}</p>
+      }
+    } @else if (readStatus() === 'loading') {
+      <p role="status">Consultando la solicitud…</p>
+    } @else {
+      <p role="status">No se pudo consultar la solicitud. Puede que tu acceso o el seguimiento haya cambiado.</p>
+    }
+    @if (error()) {
+      <p class="id-attention-error" role="alert">{{ error() }}</p>
+    }
+  </div>
+  <footer class="modal-actions">
+    <button class="secondary-action" type="button" [disabled]="busy()" (click)="close()">{{ editable() ? 'Cancelar' : 'Volver' }}</button>
+    @if (readStatus() === 'unavailable' || needsRefresh()) {
+      <button class="secondary-action" type="button" [disabled]="busy()" (click)="retryRead()">Actualizar consulta</button>
+    }
+    @if (editable()) {
+      <button class="primary-action" type="button" [disabled]="!canSave()" (click)="save()">Guardar respuesta</button>
+    }
+  </footer>
+</dialog>

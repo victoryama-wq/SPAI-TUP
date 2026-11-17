@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function summaryAllowed() {
+      let p = get(/databases/$(database)/documents/lab_profiles/$(request.auth.uid)).data;
+      return p.active == true && p.until > request.time.toMillis()
+        && p.role in ['ADMIN_GENERAL', 'ADMIN_OPERATIVO']
+        && p.caps.hasAll(['SUMMARY']) && p.scopes.hasAll(resource.data.scopes);
+    }
+    // Authorizations, manifests, copies, evidence, results and attestations are
+    // server-only. Even a signed-in administrator cannot write them directly.
+    match /lab_summaries/{id} {
+      allow get: if request.auth != null && summaryAllowed();
+      allow list, write: if false;
+    }
+    match /{path=**} { allow read, write: if false; }
+  }
+}

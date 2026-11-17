@@ -26,7 +26,7 @@
               <path class="upload-arrow" d="M34 45V35h-5l9-9 9 9h-5v10z"></path>
             </svg>
             <span class="icon-action-label">Importar CSV</span>
-            <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" />
+            <input type="file" accept=".csv,text/csv" [disabled]="csvSaving" (change)="importCsv($event)" />
           </label>
           <button
             class="icon-template-action"
@@ -76,6 +76,7 @@
     </article>
   </div>
 </section>
+
 
 @if (subjectsReadError()) {
   <div class="feedback standalone-feedback has-errors">
@@ -130,6 +131,24 @@
   </div>
 }
 
+@if (canManageSubjects()) {
+  <section class="form-note" aria-label="Lotes de asignaturas">
+    @if (subjectBatches.loading()) { <span>Consultando lotes de importación…</span> }
+    @if (subjectBatches.error()) {
+      <span role="alert">{{ subjectBatches.error() }}</span>
+      <button type="button" (click)="subjectBatches.refresh()">Reintentar consulta</button>
+    }
+    @for (batch of subjectBatches.batches(); track batch.batchId) {
+      <div><strong>Lote {{ batch.batchId }}</strong>: {{ batch.state }} · {{ batch.next }} de {{ batch.total }} filas confirmadas.
+        @if (batch.failure) { <span>{{ batch.failure.message }}</span> }
+        @if (batch.state === 'LISTO' || batch.state === 'EJECUTANDO') {
+          <button type="button" [disabled]="subjectBatches.busy() || subjectBatches.loading()" (click)="resumeSubjectBatch(batch.batchId)">Reanudar</button>
+        }
+      </div>
+    }
+  </section>
+}
+
 @if (previewRows.length) {
   <section class="preview-panel" aria-label="Vista previa de asignaturas">
     <div class="panel-title">
@@ -141,9 +160,9 @@
         <strong>{{ validPreviewCount }} validos</strong>
         <strong class="duplicate-count">{{ duplicatePreviewCount }} nombres repetidos</strong>
         <strong class="error-count">{{ errorPreviewCount }} con error</strong>
-        <button class="secondary-action" type="button" (click)="cancelPreview()">Cancelar</button>
-        <button class="primary-action" type="button" [disabled]="validPreviewCount === 0" (click)="savePreview()">
-          Importar validos
+        <button class="secondary-action" type="button" [disabled]="csvSaving" (click)="cancelPreview()">Cancelar</button>
+        <button class="primary-action" type="button" [disabled]="csvSaving || validPreviewCount === 0 || validPreviewCount !== previewRows.length" (click)="savePreview()">
+          Guardar archivo
         </button>
       </div>
     </div>

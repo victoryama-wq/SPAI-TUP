@@ -1,0 +1,51 @@
+<div class="systems-links">
+  @for (section of sections(); track section.id) {
+    @if (section.items.length === 1) {
+      <a
+        class="top-link"
+        [routerLink]="section.items[0].path"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: section.items[0].path === '/' }"
+        ariaCurrentWhenActive="page"
+        (click)="close()"
+      >
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="section.items[0].icon" /></svg>
+        </span>
+        <span class="top-label">{{ section.items[0].moduleKey === 'bitacora' ? 'Bitácora' : section.items[0].label }}</span>
+      </a>
+    } @else {
+      <div class="nav-section" [class.active]="isActive(section)" [class.expanded]="openSection() === section.id">
+        <button
+          class="top-link"
+          type="button"
+          [id]="'systems-trigger-' + section.id"
+          [attr.aria-expanded]="openSection() === section.id"
+          [attr.aria-controls]="'systems-panel-' + section.id"
+          (click)="toggle(section.id)"
+        >
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="section.icon" /></svg>
+          </span>
+          <span class="top-label">
+            {{ section.label }}
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </span>
+        </button>
+        <div
+          class="section-panel"
+          [id]="'systems-panel-' + section.id"
+          [hidden]="openSection() !== section.id"
+          [attr.aria-labelledby]="'systems-trigger-' + section.id"
+        >
+          @for (item of section.items; track item.path) {
+            <a [routerLink]="item.path" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="close()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+              <span>{{ item.label }}</span>
+            </a>
+          }
+        </div>
+      </div>
+    }
+  }
+</div>

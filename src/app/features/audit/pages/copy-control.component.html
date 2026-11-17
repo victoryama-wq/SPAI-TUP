@@ -1,0 +1,69 @@
+<section class="copy-control" aria-labelledby="copy-title">
+  <div class="copy-heading">
+    <div><span class="eyebrow">CONSERVACIÓN Y TRAZABILIDAD</span><h2 id="copy-title">Control de copias</h2><p>Prepara, autoriza y verifica trabajos sin salir de Recuperación privada.</p></div>
+    <span class="simulation">SIMULACIÓN · SIN BORRADO REAL</span>
+  </div>
+  <p class="scope-note">Se conservan los trabajos locales anteriores. Este control utiliza copias ficticias; no elimina asignaciones, ciclos ni respaldos reales. El vencimiento de un plazo no autoriza su destrucción.</p>
+  @if(!canUse()) {<p class="error" role="alert">Esta función local requiere una cuenta de Sistemas vigente.</p>}
+  @else {
+    @if(notice()){<p class="notice" role="status">{{notice()}}</p>}
+    @if(error()){<div class="error" role="alert">{{error()}} <button type="button" (click)="refresh()" [disabled]="busy()||loading()">Reintentar consulta</button></div>}
+    @if(pending()){<div class="warning">Hay una operación sin respuesta concluyente. No se ejecutará nuevamente al recargar.<button type="button" (click)="queryReceipt()" [disabled]="busy()||!ready()">Consultar recibo</button></div>}
+    <div class="toolbar"><h3>Trabajos registrados</h3><div><button type="button" (click)="select($event)" [disabled]="!ready()||censusBlocked()||busy()||!!pending()" [title]="censusBlocked()?'Selección bloqueada hasta verificar el inventario de copias':''">Preparar selección</button><button type="button" (click)="refresh()" [disabled]="loading()||busy()">Actualizar listado</button></div></div>
+    @if(loading()){<p class="empty" role="status">Validando acceso y consultando trabajos…</p>}
+    @if(ready()){
+      <div class="table-wrap"><table><thead><tr><th>OPERACIÓN</th><th>ESTADO Y AVANCE</th><th>RESPONSABLE ORIGINAL</th><th>ACCIONES</th></tr></thead><tbody>
+      @for(job of jobs();track job.jobId){<tr>
+        <td><span class="identifier">{{job.jobId}}</span></td>
+        <td><span class="status" [class.complete]="job.state==='COMPLETADO_VERIFICADO_SIMULADO'">{{label(job.state)}}</span><small>{{job.progress}} / {{job.total}} copias verificadas</small>@if(job.pendingEvidence){<small class="caution">No repetir la ejecución: verificar evidencia.</small>}@if(job.block){<small class="caution">{{job.block}}</small>}</td>
+        <td>{{job.actor}}</td><td><div class="actions">
+          <button type="button" (click)="open(job,'detail',$event)" [disabled]="busy()">Ver detalle</button>
+          @if(canExecute(job)){<button type="button" (click)="open(job,'execute',$event)" [disabled]="busy()||!!pending()">Ejecutar simulación</button>}
+          @if(canResume(job)){<button type="button" (click)="open(job,'resume',$event)" [disabled]="busy()||!!pending()">Reanudar</button>}
+          @if(canVerify(job)){<button type="button" (click)="open(job,'verify',$event)" [disabled]="busy()||!!pending()">Verificar evidencia</button>}
+          @if(canRenew(job)){<button type="button" (click)="open(job,'reauthorize',$event)" [disabled]="busy()||!!pending()">Actualizar autorización</button>}
+        </div></td></tr>
+      }@empty{<tr><td colspan="4" class="empty">No hay trabajos en la consulta confirmada.</td></tr>}
+      </tbody></table></div>
+      @if(openPlans().length){<div class="drafts"><h3>Selecciones preparadas</h3>@for(p of openPlans();track p.id){<div><span>{{p.id}} · {{p.copies.length}} copia(s)</span><button type="button" (click)="authorize(p,$event)" [disabled]="censusBlocked()||busy()||!!pending()">Revisar autorización</button></div>}</div>}
+      <details class="inventory"><summary>Copias del inventario local coordinado</summary><p>El censo conserva la identidad del origen. Sólo se ejecutan marcadores ficticios, nunca se destruyen sus archivos.</p>@if(censusBlocked()){<p class="warning">Inventario no disponible: hay información pendiente de verificar. No se interpreta como una lista vacía.</p>}@for(c of copies();track c.id){<div class="inventory-row"><strong>{{c.label}} · {{c.id}}</strong><span>Generación {{c.sourceGeneration || c.generation}} · versión {{c.sourceStorageGeneration || c.storageGeneration}}</span>@if(c.parentCopyId){<small>Derivada de {{c.parentCopyId}}</small>}<span>{{c.reason}}</span></div>}</details>
+    }
+  }
+</section>
+
+<dialog #copyDialog aria-labelledby="copy-dialog-title" (cancel)="close($event)">
+  <div class="modal-shell"><header><div><span class="eyebrow">RECUPERACIÓN PRIVADA · CONTROL DE COPIAS</span><h2 id="copy-dialog-title">{{title()}}</h2></div><button type="button" data-initial-focus aria-label="Cerrar" (click)="close()" [disabled]="busy()">×</button></header>
+  <div class="modal-body">
+    <p class="simulation">SIMULACIÓN · SIN BORRADO REAL</p>
+    @if(action()==='select'){
+      <p>Selecciona expresamente las copias. Preparar no autoriza ni ejecuta el trabajo.</p>
+      @for(c of copies();track c.id){<label class="copy-option" [class.disabled]="!c.selectable"><input type="checkbox" [disabled]="!c.selectable||busy()" [checked]="selected().includes(c.id)" (change)="toggle(c.id,$any($event.target).checked)"><span><strong>{{c.label}} · {{c.id}}</strong><small>Generación {{c.sourceGeneration || c.generation}} · versión {{c.sourceStorageGeneration || c.storageGeneration}}</small><small>{{c.reason}}</small></span></label>}
+    }@else if(plan();as p){
+      <dl><dt>Selección</dt><dd>{{p.id}}</dd><dt>Estado</dt><dd>{{label(p.state)}}</dd></dl>
+      @for(c of p.copies;track c.id){<div class="copy-option"><strong>Copia {{c.id}}</strong><span>Generación {{c.sourceGeneration || c.contentGeneration}} · versión {{c.sourceStorageGeneration || c.storageGeneration}}</span></div>}
+      <div class="preserved"><strong>Se conservan fuera de este trabajo</strong>@for(s of p.preserved;track s){<p>{{s}}</p>}</div>
+      @for(b of p.blockers;track b){<p class="error">{{b}}</p>}
+    }@else if(detail();as d){
+      <dl><dt>Operación</dt><dd>{{d.id}}</dd><dt>Estado</dt><dd>{{label(d.state)}}</dd><dt>Responsable original</dt><dd>{{d.actor.name}}</dd><dt>Motivo original</dt><dd>{{d.plan.reason || 'Sin motivo disponible en este registro'}}</dd></dl>
+      <div class="table-wrap"><table><thead><tr><th>COPIA</th><th>RESULTADO PERSISTIDO</th></tr></thead><tbody>@for(step of steps();track step.copyId){<tr><td>{{step.copyId}}</td><td>{{label(step.state)}}</td></tr>}</tbody></table></div>
+      @if(d.receipt){<p class="notice">Constancia SIMULADA, limitada a las copias seleccionadas. No acredita la destrucción de todo el contenido ni es un certificado de destrucción real.</p>}
+      <details class="preserved copy-preservation"><summary>Copias conservadas fuera de este trabajo</summary>
+        @if(preservedCopies();as ids){<p><strong>Copias preservadas: {{ids.length}}</strong></p>@for(id of ids;track id){<p class="identifier">{{id}}</p>}}
+        @else{<p>Este registro no incluye el inventario de copias preservadas; no se presume que sea vacío.</p>}
+        @if(remainingCopies();as ids){<p><strong>Otras copias conocidas no seleccionadas: {{ids.length}}</strong></p>@for(id of ids;track id){<p class="identifier">{{id}}</p>}}
+        @else{<p>Este registro no permite determinar las demás copias; no se presume su destrucción.</p>}
+      </details>
+      <details><summary>Identidad del manifiesto</summary><code>{{d.manifestHash}}</code><p>El mismo manifiesto se conserva al reanudar.</p></details>
+      @if(d.coordination;as control){<section class="preserved"><strong>Coordinación con consultas y recuperación</strong><p>{{control.notice || control.state}}</p>
+        @for(r of control.readers;track r.ticketId){<div><small>Lectura {{r.ticketId}} · permiso de entrega en curso</small>@if(action()==='detail'){<button type="button" (click)="cancelReader(r.ticketId,$event)" [disabled]="busy()">Invalidar lectura</button>}</div>}
+      </section>}
+      @if(action()==='cancel-reader'){<p class="warning">Se invalidará únicamente el permiso de entrega de esta lectura. Una respuesta tardía será rechazada. No se da por completado el trabajo ni se liberan resultados inciertos.</p>}
+    }@else{<p role="status">Consultando el registro autorizado…</p>}
+    @if(action()!=='select'&&action()!=='detail'&&(plan()||detail())){
+      <p class="warning">{{action()==='verify'?'Se consultará la evidencia del paso original. No se repetirá su ejecución.':'Esta acción afecta únicamente el trabajo ficticio. No elimina archivos ni datos de SPAI.'}}</p>
+      <label class="field" for="copy-reason">MOTIVO O EVIDENCIA DEL PASO</label><textarea id="copy-reason" [(ngModel)]="reason" maxlength="500" rows="3" [disabled]="busy()"></textarea>
+      <label class="confirmation"><input type="checkbox" [(ngModel)]="confirmed" [disabled]="busy()">Confirmo la acción indicada sobre estas copias y generaciones, únicamente en simulación.</label>
+    }
+    @if(modalError()){<p class="error" role="alert">{{modalError()}}</p>}
+  </div><footer><button type="button" (click)="close()" [disabled]="busy()">{{action()==='detail'?'Cerrar':'Cancelar'}}</button>@if(action()!=='detail'){<button type="button" class="primary" (click)="confirm()" [disabled]="!valid()">{{busy()?'Procesando…':buttonLabel()}}</button>}</footer></div>
+</dialog>

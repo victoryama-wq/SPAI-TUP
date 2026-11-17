@@ -1,0 +1,7 @@
+.catalog-page{background:#fff;border:1px solid #dce3eb;border-radius:14px;padding:1rem;margin:1rem 0;color:#18304d}
+.filters,.pagination{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}
+label{display:grid;gap:.3rem;font-size:.88rem;font-weight:600}
+input,select,button{font:inherit;border:1px solid #b9c7d6;border-radius:7px;padding:.55rem;background:white;color:#18304d}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:.75rem 0}th,td{text-align:left;padding:.6rem;border-bottom:1px solid #e5ebf1}
+.pagination{justify-content:flex-end;align-items:center}@media(max-width:600px){.filters label{width:100%}.filters input,.filters select{width:100%;box-sizing:border-box}}

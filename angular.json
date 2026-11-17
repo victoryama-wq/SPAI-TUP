@@ -31,12 +31,27 @@
             ]
           },
           "configurations": {
+            "l03": {"index":{"input":"src/index.l03.html","output":"index.html"},"outputPath":"dist/spai-l03","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.l03.ts"}]},
+            "unified": {"index":{"input":"src/index.local.html","output":"index.html"},"outputPath":"dist/spai-unified","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.unified.ts"}]},
+            "r04": {"index":"src/index.local.html","outputPath":"dist/spai-r04","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.r04.ts"}]},
+            "r04-conciliation": {"index":"src/index.local.html","outputPath":"dist/spai-r04-conciliation","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.r04-conciliation.ts"}]},
+            "c05-operations": {"index":"src/index.local.html","outputPath":"dist/spai-c05-operations","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.c05.ts"}]},
+            "c05-audit": {"index":"src/index.local.html","outputPath":"dist/spai-c05-audit","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.c05-audit.ts"}]},
+            "rat04-01": {"index":"src/index.local.html","outputPath":"dist/spai-rat04-01","optimization":false,"extractLicenses":false,"sourceMap":false,"fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.rat04-01.ts"}]},
             "production": {
+              "tsConfig": "tsconfig.r04-release.json",
+              "optimization": {"scripts":true,"styles":true,"fonts":false},
               "fileReplacements": [
                 {
                   "replace": "src/environments/environment.ts",
                   "with": "src/environments/environment.prod.ts"
-                }
+                },
+                {"replace":"src/app/features/moodle/pages/moodle-page.component.ts","with":"src/app/features/moodle/pages/moodle-page.component.r04.ts"},
+                {"replace":"src/app/features/nomenclatures/pages/nomenclatures-page.component.ts","with":"src/app/features/nomenclatures/pages/nomenclatures-page.component.r04.ts"},
+                {"replace":"src/app/features/groups/pages/groups-page.component.ts","with":"src/app/features/groups/pages/groups-page.component.r04.ts"},
+                {"replace":"src/app/features/subjects/pages/subjects-page.component.ts","with":"src/app/features/subjects/pages/subjects-page.component.r04.ts"},
+                {"replace":"src/app/features/teachers/pages/teachers-page.component.ts","with":"src/app/features/teachers/pages/teachers-page.component.r04.ts"},
+                {"replace":"src/app/features/moodle/data/moodle-categories.repository.ts","with":"src/app/features/moodle/data/moodle-categories.repository.r04.ts"}
               ],
               "budgets": [
                 {
@@ -100,6 +115,19 @@
                   "with": "src/environments/environment.complement.ts"
                 }
               ]
+            },
+            "r03review": {
+              "index": {"input":"src/index.r03review.html","output":"index.html"},
+              "outputPath":"dist/spai-tup-r03review",
+              "optimization":false,
+              "extractLicenses":false,
+              "sourceMap":false,
+              "fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.r03review.ts"}]
+            },
+            "r0315": {
+              "index":{"input":"src/index.r03review.html","output":"index.html"},"outputPath":"dist/spai-r0315",
+              "optimization":false,"extractLicenses":false,"sourceMap":false,
+              "fileReplacements":[{"replace":"src/environments/environment.ts","with":"src/environments/environment.r0315.ts"}]
             },
             "tunnel": {
               "index": {

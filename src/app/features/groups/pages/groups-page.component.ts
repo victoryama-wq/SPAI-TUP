@@ -1,7 +1,9 @@
+import { parseCsvDocument, validateCsvStructure } from '../../../core/utils/csv';
 import { hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, OnDestroy, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, DestroyRef, inject, NgZone, OnDestroy, signal } from '@angular/core';
 import { UserSessionService } from '../../../core/auth/user-session.service';
+import { R05GroupBatchService, GroupBatch } from '../../../core/data/r05-group-batch.service';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
 import {
   NomenclaturesRepository,
@@ -27,6 +29,7 @@ interface GroupPreviewRow {
   activeText: string;
   payload: UpsertGroupPayload | null;
   observations: string[];
+  expectedUpdatedAt: string | null;
 }
 
 type GroupScopeFilter = 'MIS' | 'TODOS';
@@ -49,6 +52,10 @@ export class GroupsPageComponent implements OnDestroy {
   private readonly nomenclaturesRepository = inject(NomenclaturesRepository);
   private readonly programsRepository = inject(ProgramsRepository);
   private readonly userSessionService = inject(UserSessionService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly zone = inject(NgZone);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly groupBatches = inject(R05GroupBatchService);
 
   readonly directoryReady = this.groupsRepository.ready;
   readonly directoryReadMessage = this.groupsRepository.readMessage;
@@ -236,6 +243,7 @@ export class GroupsPageComponent implements OnDestroy {
   }
 
   importCsv(event: Event): void {
+    if (this.csvSaving) return;
     if (!this.canManageGroups()) {
       return;
     }
@@ -255,13 +263,16 @@ export class GroupsPageComponent implements OnDestroy {
     const reader = new FileReader();
 
     reader.onload = () => {
-      const rows = this.parseCsvRows(String(reader.result ?? ''));
-      this.previewRows = this.createPreviewRows(rows);
-
-      if (!this.previewRows.length && !this.csvImportErrors.length) {
-        this.csvImportErrors = ['El CSV no contiene filas para previsualizar.'];
+      try {
+        const rows = this.parseCsvRows(String(reader.result ?? ''));
+        this.previewRows = this.createPreviewRows(rows);
+        if (!this.previewRows.length && !this.csvImportErrors.length) {
+          this.csvImportErrors = ['El CSV no contiene filas para previsualizar.'];
+        }
+      } catch (error) {
+        this.previewRows = [];
+        this.csvImportErrors = [error instanceof Error ? error.message : 'El CSV no tiene formato válido.'];
       }
-
       input.value = '';
     };
 
@@ -273,37 +284,59 @@ export class GroupsPageComponent implements OnDestroy {
     reader.readAsText(file, 'utf-8');
   }
 
+  csvSaving = false;
   async savePreview(): Promise<void> {
+    if (this.csvSaving) return;
+    this.csvSaving = true;
+    try { await this.savePreviewOnce(); } finally { this.csvSaving = false; this.changeDetector.markForCheck(); }
+  }
+  private async savePreviewOnce(): Promise<void> {
+    if (this.previewRows.some(row => row.payload === null || row.observations.length > 0)) {
+      this.csvImportErrors = ['Corrige las filas observadas antes de guardar el CSV. No se realizó ninguna escritura.'];
+      return;
+    }
     if (!this.canManageGroups()) {
       return;
     }
 
-    const validGroups = this.previewRows
+    const validRows = this.previewRows
       .filter((row): row is GroupPreviewRow & { payload: UpsertGroupPayload } => {
         return row.payload !== null && row.observations.length === 0;
-      })
-      .map((row) => row.payload);
+      });
 
-    if (!validGroups.length) {
+    if (!validRows.length) {
       this.csvImportErrors = ['No hay filas validas para guardar.'];
       return;
     }
 
     try {
-      await this.groupsRepository.importGroups(validGroups);
-      this.showTemporaryCsvImportMessage(`${validGroups.length} grupos guardados o actualizados correctamente.`);
-      this.csvImportErrors = [];
-      this.previewRows = [];
+      const batch = await this.groupBatches.begin(validRows.map(row => ({rowNumber: row.rowNumber,
+        group: row.payload, expectedUpdatedAt: row.expectedUpdatedAt})));
+      const result = await this.groupBatches.run(batch.batchId);
+      if (!this.destroyRef.destroyed) this.zone.run(() => { this.previewRows = []; this.showGroupBatchResult(result); this.changeDetector.detectChanges(); });
     } catch (error) {
-      this.csvImportMessage = '';
-      this.clearCsvImportMessageTimeout();
-      this.csvImportErrors = [
-        `No se pudieron guardar los grupos. ${this.readFirebaseMessage(error)} ${this.currentAccessDiagnostic()}`,
-      ];
+      if (!this.destroyRef.destroyed) this.zone.run(() => { this.csvImportErrors = [`No se confirmó el lote. Consulta los lotes antes de reintentar. ${this.readFirebaseMessage(error)}`]; this.changeDetector.detectChanges(); });
     }
   }
 
+  async resumeGroupBatch(batchId: string): Promise<void> {
+    try { const result = await this.groupBatches.run(batchId); if (!this.destroyRef.destroyed) this.zone.run(() => { this.showGroupBatchResult(result); this.changeDetector.detectChanges(); }); }
+    catch (error) { if (!this.destroyRef.destroyed) this.zone.run(() => { this.csvImportErrors = [`No se confirmó el avance. Consulta los lotes antes de reintentar. ${this.readFirebaseMessage(error)}`]; this.changeDetector.detectChanges(); }); }
+    finally { this.changeDetector.markForCheck(); }
+  }
+
+  private showGroupBatchResult(batch: GroupBatch): void {
+    if (batch.state === 'COMPLETADO') {
+      this.csvImportErrors = []; this.showTemporaryCsvImportMessage(`${batch.next} grupos guardados o actualizados correctamente.`); return;
+    }
+    const confirmed = batch.rows.slice(0, batch.next).map(row => row.rowNumber).join(', ') || 'ninguna';
+    const pending = batch.rows.slice(batch.next).map(row => row.rowNumber).join(', ') || 'ninguna';
+    this.csvImportMessage = ''; this.clearCsvImportMessageTimeout();
+    this.csvImportErrors = [`Lote ${batch.batchId} detenido. Filas confirmadas: ${confirmed}. Filas pendientes: ${pending}. ${batch.failure?.message ?? ''}`];
+  }
+
   cancelPreview(): void {
+    if (this.csvSaving) return;
     this.previewRows = [];
     this.csvImportMessage = '';
     this.clearCsvImportMessageTimeout();
@@ -362,7 +395,7 @@ export class GroupsPageComponent implements OnDestroy {
     const group = this.groupPendingDelete;
 
     try {
-      await this.groupsRepository.deleteGroup(group.id);
+      await this.groupsRepository.deleteGroup(group.id,group);
       this.showTemporaryCsvImportMessage(`Grupo ${group.fullGroup} eliminado correctamente.`);
       this.csvImportErrors = [];
       this.cancelDeleteGroup();
@@ -635,7 +668,7 @@ export class GroupsPageComponent implements OnDestroy {
       const programName = this.getCsvValue(row, headerIndex, 'programa');
       const activeText = this.getCsvValue(row, headerIndex, 'activo');
 
-      if (!sourceGroup && !programName && !activeText) {
+      if (!row.some(value => value.trim())) {
         return [];
       }
 
@@ -735,50 +768,15 @@ export class GroupsPageComponent implements OnDestroy {
       sourceGroup: context.sourceGroup,
       programName: resolvedProgramName || context.programName,
       activeText: context.activeText,
+      expectedUpdatedAt: (() => { const current = this.groups().find(group => normalizeFullGroup(group.fullGroup) === parsedGroup.fullGroup);
+        return current ? (current.updatedAt || '') : null; })(),
       payload,
       observations,
     };
   }
 
   private parseCsvRows(content: string): string[][] {
-    const rows: string[][] = [];
-    let currentValue = '';
-    let currentRow: string[] = [];
-    let insideQuotes = false;
-
-    for (let index = 0; index < content.length; index++) {
-      const char = content[index];
-      const nextChar = content[index + 1];
-
-      if (char === '"' && insideQuotes && nextChar === '"') {
-        currentValue += '"';
-        index++;
-      } else if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === ',' && !insideQuotes) {
-        currentRow.push(currentValue.trim());
-        currentValue = '';
-      } else if ((char === '\n' || char === '\r') && !insideQuotes) {
-        if (char === '\r' && nextChar === '\n') {
-          index++;
-        }
-        currentRow.push(currentValue.trim());
-        if (currentRow.some((value) => value.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        currentValue = '';
-      } else {
-        currentValue += char;
-      }
-    }
-
-    currentRow.push(currentValue.trim());
-    if (currentRow.some((value) => value.length > 0)) {
-      rows.push(currentRow);
-    }
-
-    return rows;
+    const rows = parseCsvDocument(content); validateCsvStructure(rows, value => this.normalizeCsvHeader(value)); return rows;
   }
 
   private normalizeCsvHeader(header: string): string {
@@ -813,8 +811,9 @@ export class GroupsPageComponent implements OnDestroy {
     return null;
   }
 
-  private escapeCsvValue(value: string): string {
-    return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  private escapeCsvValue(value: unknown): string {
+    const text=String(value ?? '');
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 
   private normalizeSearchText(value: string): string {
@@ -845,8 +844,8 @@ export class GroupsPageComponent implements OnDestroy {
     return match ? match[1] : '';
   }
 
-  private normalizeIdentity(value: string): string {
-    return value
+  private normalizeIdentity(value: unknown): string {
+    return String(value ?? '')
       .trim()
       .toLowerCase()
       .normalize('NFD')

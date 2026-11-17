@@ -1,6 +1,6 @@
 import { hasCapability, hasAccess } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
-import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { afterRenderEffect, Component, computed, DestroyRef, ElementRef, HostListener, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
@@ -10,22 +10,34 @@ import {
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { ConfirmationDialogService } from '../../../shared/confirmation/confirmation-dialog.service';
 import { Router } from '@angular/router';
+import { CycleRetirementOperatorService, RetirementPlan } from '../../../core/data/cycle-retirement-operator.service';
+import {retirementOperatorAvailable} from '../../../core/data/retirement-operator-local';
 import { CycleVisitService } from '../data/cycle-visit.service';
+import { CycleRetirementOperatorComponent } from './cycle-retirement-operator.component';
 
 @Component({
   selector: 'spai-cycles-page',
-  imports: [CommonModule, ReactiveFormsModule],
-  providers: [ConfirmationDialogService],
+  imports: [CommonModule, ReactiveFormsModule,CycleRetirementOperatorComponent],
+  providers: [ConfirmationDialogService,CycleRetirementOperatorService],
   templateUrl: './cycles-page.component.html',
   styleUrl: './cycles-page.component.css',
 })
 export class CyclesPageComponent {
+  readonly localRetirement=retirementOperatorAvailable();
   private readonly formBuilder = inject(FormBuilder);
   private readonly cyclesRepository = inject(CyclesRepository);
   private readonly userSessionService = inject(UserSessionService);
   private readonly confirmationDialogService = inject(ConfirmationDialogService);
+  private readonly retirementService = inject(CycleRetirementOperatorService);
+  private readonly resumableRows = signal<AcademicCycle[]>([]);
+  private readonly resumablePlans = signal<RetirementPlan[]>([]);
+  private resumeSequence=0;
+  private disposed=false;
+  readonly retirementReadOnly = computed(()=>!this.cyclesRepository.ready() && this.resumableRows().length>0);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly cycleDialog = viewChild<ElementRef<HTMLDialogElement>>('cycleDialog');
+  readonly retirementDialog = viewChild<ElementRef<HTMLDialogElement>>('retirementDialog');
+  readonly retirementTarget = signal<AcademicCycle | null>(null);
   readonly confirmation = this.confirmationDialogService.dialog;
   private readonly visit = inject(CycleVisitService);
   private readonly router = inject(Router);
@@ -45,7 +57,7 @@ export class CyclesPageComponent {
   readonly mayCreate = computed(() => hasAccess(this.userSessionService.session()?.appUser, 'ciclos', true) && hasCapability(this.userSessionService.session()?.appUser, 'MANAGE_CYCLES'));
   readonly creationLimitReached = computed(() => this.cycles().length >= 2);
   readonly canManage = computed(() => this.cyclesRepository.contextReady() && hasAccess(this.userSessionService.session()?.appUser, 'ciclos', true) && hasCapability(this.userSessionService.session()?.appUser, 'MANAGE_CYCLES') && !this.cyclesRepository.inconsistent());
-  readonly cycleMessage = computed(() => this.cyclesRepository.updating() || this.cyclesRepository.refreshError() ? '' : this.cyclesRepository.captureMessage());
+  readonly cycleMessage = computed(() => this.retirementReadOnly() ? 'Eliminación pendiente. Puedes consultar el resultado y reanudar desde la papelera del mismo ciclo; las operaciones académicas permanecen bloqueadas.' : this.cyclesRepository.updating() || this.cyclesRepository.refreshError() ? '' : this.cyclesRepository.captureMessage());
   readonly contextReady = this.cyclesRepository.contextReady;
   readonly inconsistent = this.cyclesRepository.inconsistent;
   readonly canCreateCycle = computed(() => this.cyclesRepository.ready()
@@ -64,7 +76,7 @@ export class CyclesPageComponent {
   canOperate(cycle: AcademicCycle): boolean { const user=this.userSessionService.session()?.appUser; return this.canManage() && !this.isSaving && (user?.baseRole==='ADMIN_GENERAL' || Boolean(user?.scope?.cycles?.some(c=>c==='*'||c===cycle.code))); }
   validReopenReason(cycle: AcademicCycle): boolean { const reason=(this.reopenReason[cycle.id] || '').trim(); return reason.length >= 4 && reason.length <= 1000; }
   setReason(id: string, event: Event): void { this.reopenReason[id]=(event.target as HTMLInputElement).value; }
-  readonly cycles = this.cyclesRepository.cycles;
+  readonly cycles = computed(()=>this.cyclesRepository.ready()?this.cyclesRepository.cycles():this.resumableRows());
   readonly cyclesReady = this.cyclesRepository.ready;
   readonly cyclesReadState = this.cyclesRepository.readState;
   readonly cyclesReadMessage = this.cyclesRepository.readMessage;
@@ -72,7 +84,7 @@ export class CyclesPageComponent {
   readonly updating = this.cyclesRepository.updating;
   readonly refreshError = this.cyclesRepository.refreshError;
   readonly contextError = this.cyclesRepository.contextError;
-  retryQuery(): void { if (!this.refreshing()) void this.cyclesRepository.refreshFromServer().catch(() => undefined); }
+  retryQuery(): void { if (!this.refreshing()) void this.cyclesRepository.refreshFromServer().catch(() => undefined); void this.refreshResumable(); }
   readonly currentAccessDiagnostic = computed(() => {
     const session = this.userSessionService.session();
     const appUser = session?.appUser;
@@ -128,6 +140,15 @@ export class CyclesPageComponent {
   readonly processing = signal(false);
 
   constructor() {
+    effect(()=>{
+      const user=this.userSessionService.session(), authorized=this.userSessionService.authorizationReady();
+      const ready=this.cyclesRepository.ready();const readState=this.cyclesRepository.readState();
+      void user;void readState;
+      untracked(()=>{
+        ++this.resumeSequence;this.resumableRows.set([]);this.resumablePlans.set([]);
+        if(authorized&&!ready)void this.refreshResumable();
+      });
+    });
     this.visit.enter(this.userSessionService.session()?.authUid ?? '',
       this.router.getCurrentNavigation()?.id ?? this.router.lastSuccessfulNavigation?.id ?? 0);
     // A fresh profile snapshot can recreate this component in the same visit.
@@ -157,7 +178,13 @@ export class CyclesPageComponent {
         this.restoreDialogFocus();
       }
     });
-    inject(DestroyRef).onDestroy(() => this.confirmationDialogService.cancel());
+    afterRenderEffect(() => {
+      const dialog = this.retirementDialog()?.nativeElement;
+      if (!dialog) return;
+      if (this.retirementTarget() && !dialog.open) dialog.showModal();
+      else if (!this.retirementTarget() && dialog.open) dialog.close();
+    });
+    inject(DestroyRef).onDestroy(() => {this.disposed=true;++this.resumeSequence;this.confirmationDialogService.cancel();});
     this.form.controls.code.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       this.duplicateCode = false;
     });
@@ -275,6 +302,34 @@ export class CyclesPageComponent {
       && this.cycles().some(other => other.status === 'Cerrado' && other.code > cycle.code)
       && (user?.baseRole === 'ADMIN_GENERAL' || !!user?.scope?.cycles?.some(code=>code === '*' || code === cycle.code));
   }
+  canRetireCycle(cycle: AcademicCycle): boolean {
+    const user=this.userSessionService.session()?.appUser;
+    return this.localRetirement && user?.status === 'Activo' && user?.baseRole === 'ADMIN_GENERAL'
+      && (this.canDeleteCycle(cycle)||this.retirementReadOnly()&&this.resumablePlans().some(p=>p.cycle.id===cycle.id));
+  }
+  private async refreshResumable():Promise<void>{
+    const account=this.userSessionService.session(),n=++this.resumeSequence;
+    if(!this.localRetirement||!this.userSessionService.authorizationReady()||account?.appUser?.baseRole!=='ADMIN_GENERAL'||account.appUser.status!=='Activo'||document.hidden||this.disposed)return;
+    try{
+      // This existing endpoint reauthorizes Systems and returns only cycle identity
+      // and job status. Never reopen academic reads while the retirement fence is closed.
+      const result=await this.retirementService.request({action:'list'});
+      if(n!==this.resumeSequence||this.disposed||document.hidden||account.authUid!==this.userSessionService.session()?.authUid)return;
+      const plans=(result.plans??[]).filter(p=>p.job?.status==='EN_RETIRO'||p.state==='PREPARANDO'||p.state==='VERIFICADO_FIREBASE'&&!p.job);
+      const rows=(result.cycles??[]).filter(c=>plans.some(p=>p.cycle.id===c.id&&p.cycle.code===c.code));
+      this.resumablePlans.set(plans);
+      this.resumableRows.set(rows.map(c=>({id:c.id,code:c.code,revision:c.revision,status:'Cerrado',label:'Eliminación pendiente',notes:'Consulta o reanuda el mismo trabajo. No se creó otra copia.',createdAt:'',captureStartedAt:null,captureClosedAt:null,closedAt:null})));
+    }catch{if(n===this.resumeSequence){this.resumableRows.set([]);this.resumablePlans.set([]);}}
+  }
+  @HostListener('document:visibilitychange')
+  resumeVisibility(){++this.resumeSequence;this.resumableRows.set([]);this.resumablePlans.set([]);if(!document.hidden&&!this.cyclesRepository.ready())void this.refreshResumable();}
+  @HostListener('window:offline')
+  clearResumableOffline(){++this.resumeSequence;this.resumableRows.set([]);this.resumablePlans.set([]);}
+  retireCycle(cycle: AcademicCycle): void {
+    if (!this.canRetireCycle(cycle)) return;
+    this.retirementTarget.set(cycle);
+  }
+  closeRetirement(event?: Event): void { event?.preventDefault(); this.retirementTarget.set(null); }
   async deleteCycle(cycle: AcademicCycle): Promise<void> {
     if (!this.canDeleteCycle(cycle)) return;
     this.deleteReason = ''; this.deletionTarget.set(cycle); this.dismissInformation();

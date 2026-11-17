@@ -1,6 +1,271 @@
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
+  // Laboratory fence and separately provisioned release policy are exclusive.
+  // Client writes reopen per operation, with explicit shapes and references.
+  // Neither control enables operational retirement or copy destruction.
+  function clientWritesOpen() {
+    return !exists(/databases/$(database)/documents/r04_control/c05-laboratory-fence)
+      && !exists(/databases/$(database)/documents/r04_control/release-policy);
+  }
+
+  function retirementFinished() {
+    let path = /databases/$(database)/documents/r04_control/c05-laboratory-fence;
+    let release = /databases/$(database)/documents/r04_control/release-policy;
+    let hasLab = exists(path);
+    let hasRelease = exists(release);
+    let lab = hasLab ? get(path).data : {};
+    let published = hasRelease ? get(release).data : {};
+    return (hasLab && !hasRelease && lab.get('state', '') == 'FINISHED')
+      || (!hasLab && hasRelease && published.get('schemaVersion', 0) == 1
+        && published.get('state', '') == 'READY' && published.get('protectedCatalogs', false) == true
+        && published.get('retirementState', 'OPEN') in ['OPEN', 'FINISHED']);
+  }
+
+  function catalogProgram(d) {
+    return d.keys().hasOnly(['code', 'name', 'academicArea', 'programType', 'modality', 'coordinator', 'status', 'createdAt', 'updatedAt'])
+      && d.get('code', '') is string
+      && d.get('name', '') is string
+      && d.get('academicArea', '') is string
+      && d.get('programType', '') is string
+      && d.get('modality', '') is string
+      && d.get('coordinator', '') is string
+      && d.get('status', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string;
+  }
+  function catalogNomenclature(d) {
+    return d.keys().hasOnly(['abbreviation', 'programCode', 'programName', 'planName', 'planCode', 'status', 'notes', 'createdAt', 'updatedAt', 'usageCount'])
+      && d.get('abbreviation', '') is string
+      && d.get('programCode', '') is string
+      && d.get('programName', '') is string
+      && d.get('planName', '') is string
+      && d.get('planCode', '') is string
+      && d.get('status', '') is string
+      && d.get('notes', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string
+      && d.get('usageCount', 0) is number;
+  }
+  function catalogSubject(d) {
+    return d.keys().hasOnly(['subjectId', 'name', 'normalizedName', 'status', 'origin', 'createdBy', 'createdByName', 'createdByRole', 'createdAt', 'updatedAt'])
+      && d.get('subjectId', '') is string
+      && d.get('name', '') is string
+      && d.get('normalizedName', '') is string
+      && d.get('status', '') is string
+      && d.get('origin', '') is string
+      && d.get('createdBy', '') is string
+      && d.get('createdByName', '') is string
+      && d.get('createdByRole', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string;
+  }
+  function catalogCategory(d) {
+    return d.keys().hasOnly(['categoryNumber', 'programCode', 'programName', 'status', 'createdBy', 'createdByName', 'createdByRole', 'createdAt', 'updatedAt'])
+      && d.get('categoryNumber', '') is string
+      && d.get('programCode', '') is string
+      && d.get('programName', '') is string
+      && d.get('status', '') is string
+      && d.get('createdBy', '') is string
+      && d.get('createdByName', '') is string
+      && d.get('createdByRole', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string;
+  }
+  function catalogTemplate(d) {
+    return d.keys().hasOnly(['internalId', 'templateCourse', 'name', 'modality', 'programCode', 'status', 'createdBy', 'createdByName', 'createdByRole', 'createdAt', 'updatedAt'])
+      && d.get('internalId', '') is string
+      && d.get('templateCourse', '') is string
+      && d.get('name', '') is string
+      && d.get('modality', '') is string
+      && d.get('programCode', '') is string
+      && d.get('status', '') is string
+      && d.get('createdBy', '') is string
+      && d.get('createdByName', '') is string
+      && d.get('createdByRole', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string;
+  }
+  function newGroupShape(d) {
+    return d.keys().hasOnly(['fullGroup', 'cycleCode', 'programAbbreviation', 'groupCode', 'section', 'programName', 'modality', 'shift', 'academicArea', 'status', 'createdAt', 'updatedAt'])
+      && d.get('fullGroup', '') is string
+      && d.get('cycleCode', '') is string
+      && d.get('programAbbreviation', '') is string
+      && d.get('groupCode', '') is string
+      && d.get('section', '') is string
+      && d.get('programName', '') is string
+      && d.get('modality', '') is string
+      && d.get('shift', '') is string
+      && d.get('academicArea', '') is string
+      && d.get('status', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string;
+  }
+  function meetShape(d) {
+    return d.keys().hasOnly(['assignmentId', 'cycle', 'meetUrl', 'status', 'schedule', 'observations', 'createdBy', 'createdByName', 'createdByRole', 'createdAt', 'updatedBy', 'updatedByName', 'updatedByRole', 'updatedAt'])
+      && d.get('assignmentId', '') is string
+      && d.get('cycle', '') is string
+      && d.get('meetUrl', '') is string
+      && d.get('status', '') is string
+      && d.get('schedule', '') is string
+      && d.get('observations', '') is string
+      && d.get('createdBy', '') is string
+      && d.get('createdByName', '') is string
+      && d.get('createdByRole', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedBy', '') is string
+      && d.get('updatedByName', '') is string
+      && d.get('updatedByRole', '') is string
+      && d.get('updatedAt', '') is string;
+  }
+  function agendaShape(d) {
+    return d.keys().hasOnly(['scope', 'title', 'detail', 'column', 'priority', 'noteColor', 'ownerId', 'ownerName', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'sortOrder', 'dueDate'])
+      && d.get('scope', '') is string
+      && d.get('title', '') is string
+      && d.get('detail', '') is string
+      && d.get('column', '') is string
+      && d.get('priority', '') is string
+      && d.get('noteColor', '') is string
+      && d.get('ownerId', '') is string
+      && d.get('ownerName', '') is string
+      && d.get('createdBy', '') is string
+      && d.get('createdByName', '') is string
+      && d.get('createdAt', '') is string
+      && d.get('updatedAt', '') is string
+      && d.get('sortOrder', 0) is number
+      && (d.get('dueDate', null) == null || d.get('dueDate', '') is string);
+  }
+  function teacherFlatFields(d) {
+    return d.keys().hasOnly(['teacherCode', 'fullName', 'normalizedName', 'moodleUser', 'normalizedMoodleUser', 'status',
+      'lifecycleStatus', 'origin', 'email', 'paymentType', 'category', 'phone', 'location', 'notes',
+      'createdBy', 'createdByName', 'createdByRole', 'createdByPrograms', 'assignedCoordinatorIds', 'assignedCoordinatorNames',
+      'validatedBy', 'validatedAt', 'inactivatedBy', 'inactivatedAt', 'importId', 'createdAt', 'updatedAt', 'deletedAt', 'deletedBy'])
+      && d.get('fullName', '') is string && d.get('normalizedName', '') is string && d.get('teacherCode', '') is string
+      && d.get('email', '') is string && d.get('paymentType', '') is string && d.get('category', '') is string
+      && d.get('phone', '') is string && d.get('location', '') is string && d.get('notes', '') is string
+      && d.get('createdAt', '') is string && d.get('updatedAt', '') is string
+      && d.get('createdBy', '') is string && d.get('createdByName', '') is string && d.get('createdByRole', '') is string
+      && d.get('validatedBy', '') is string && d.get('validatedAt', '') is string
+      && d.get('deletedAt', '') == '' && d.get('deletedBy', '') == ''
+      && d.get('inactivatedBy', '') == '' && d.get('inactivatedAt', '') == '';
+  }
+  function teacherCreationScope(d,u,s) {
+    let admin = u.get('baseRole', '') == 'ADMIN_GENERAL';
+    let programs = safeList(s, 'programs');
+    return d.get('assignedCoordinatorIds', []) is list && d.get('assignedCoordinatorIds', []).hasOnly([request.auth.uid])
+      && d.get('assignedCoordinatorNames', []) is list && d.get('assignedCoordinatorNames', []).hasOnly([u.get('name','')])
+      && d.get('createdByPrograms', []) is list
+      && d.get('createdByPrograms', []).hasOnly(admin ? safeList(u, 'assignedPrograms').concat(programs) : programs);
+  }
+  function reopenedTeacherCreate(d, id) {
+    let u = user();
+    let s = safeMap(u, 'scope');
+    let c = currentCycle();
+    let admin = u.get('baseRole', '') == 'ADMIN_GENERAL';
+    return teacherCreationScope(d,u,s) && teacherFlatFields(d)
+      && id.matches('^[a-z0-9._-]{1,128}$') && d.get('moodleUser','') == id && d.get('normalizedMoodleUser','') == id
+      && d.get('createdBy','') == request.auth.uid && d.get('createdByName','') == u.get('name', '')
+      && hasModule(u, 'docentes', true) && teacherCycleFor(c,s,admin)
+      && (u.get('baseRole', '') != 'ADMIN_OPERATIVO' || safeList(s, 'teachers').hasAny(['*', id]))
+      && ((d.origin == 'MANUAL' && d.lifecycleStatus == 'NUEVO' && d.get('importId', '') == '')
+        || (admin && d.origin == 'CSV' && d.lifecycleStatus in ['VIGENTE','NUEVO'] && d.get('importId', '').matches('^docentes-[0-9]+$')))
+      && ((d.status == 'PENDIENTE' && d.get('validatedBy', '') == '' && d.get('validatedAt', '') == '')
+        || (admin && d.status == 'VALIDADO' && d.validatedBy == request.auth.uid && d.validatedAt is string));
+  }
+  function teacherCycleFor(c,s,admin) {
+    return c.get('status', '') == 'Captura' && retainedCycle(c)
+      && (admin || safeList(s, 'cycles').hasAny(['*', c.get('code', '_none')]));
+  }
+  function alertConfigShape(d) {
+    return d.keys().hasOnly(['enabled','updatedAt','updatedBy','updatedByName'])
+      && d.enabled is bool && d.updatedAt is string && d.updatedByName is string;
+  }
+  function safeCatalogNotice(d,id) {
+    let agenda = d.get('type','') == 'AGENDA_EQUIPO' && d.get('entity','') == 'agenda_operativa_equipo';
+    let teacher = d.get('type','') == 'DOCENTE_NUEVO' && d.get('entity','') == 'docentes';
+    let entity = d.get('entityId','_none');
+    let ref = /databases/$(database)/documents/$(d.get('entity','_none'))/$(entity);
+    let related = (agenda || teacher) && entity is string && entity.matches('^[a-zA-Z0-9._-]{1,128}$') && exists(ref) ? get(ref).data : {};
+    let u = user();
+    return d.keys().hasOnly(['title','message','target','type','entity','entityId','actorId','actorName','actorRole','readBy','createdAt'])
+      && (agenda || teacher) && entity is string && entity.matches('^[a-zA-Z0-9._-]{1,128}$')
+      && id == (agenda ? 'agenda_' : 'docente_nuevo_') + entity
+      && d.target == 'SISTEMAS' && d.actorId == request.auth.uid && d.actorName is string && d.actorRole is string
+      && d.title is string && d.title.size() <= 200 && d.message is string && d.message.size() <= 1000
+      && d.createdAt is string && d.readBy == []
+      && related.get('createdBy','') == request.auth.uid && related.get('createdByName','') == d.actorName
+      && (agenda ? agendaShape(related) && related.get('scope','') == 'EQUIPO'
+          && u.get('baseRole','') in ['ADMIN_GENERAL','ADMIN_OPERATIVO'] && hasModule(u,'dashboard',true)
+        : related.get('status','') == 'PENDIENTE' && related.get('origin','') == 'MANUAL'
+          && related.get('moodleUser','') == entity && teacherCreationScope(related,u,safeMap(u,'scope'))
+          && teacherFlatFields(related) && hasModule(u,'docentes',true)
+          && teacherCycleFor(currentCycle(),safeMap(u,'scope'),u.get('baseRole','') == 'ADMIN_GENERAL'));
+  }
+
+  function reopenedGroup(d, id) {
+    return newGroupShape(d) && retainedCycle(d) && d.cycleCode.matches('^[0-9]{2}-[0-9]$')
+      && d.fullGroup == d.cycleCode + ' ' + d.programAbbreviation + ' ' + d.groupCode + ' ' + d.section
+      && id == d.fullGroup.replace('[^A-Z0-9]+', '_');
+  }
+  function groupWrite(d, old) {
+    let u = user();
+    let role = u.get('baseRole', '');
+    let s = safeMap(u, 'scope');
+    let c = currentCycle();
+    let cycle = d.get('cycleCode', '');
+    let program = d.get('programAbbreviation', '');
+    return role in ['ADMIN_GENERAL', 'ADMIN_OPERATIVO'] && hasModule(u, 'grupos', true)
+      && c.get('status', '') == 'Captura' && c.get('code', '_none') == cycle
+      && old.get('cycleCode', '') == cycle
+      && (role == 'ADMIN_GENERAL'
+        || (safeList(s, 'cycles').hasAny(['*', cycle]) && safeList(s, 'programs').hasAny(['*', program])
+          && safeList(s, 'programs').hasAny(['*', old.get('programAbbreviation', '')])));
+  }
+  function reopenedMeet(d, id) {
+    let a = /databases/$(database)/documents/asignaciones/$(id);
+    return meetShape(d) && retainedCycle(d) && d.cycle == currentCycle().get('code', '_none')
+      && exists(a) && get(a).data.get('cycle', '') == d.cycle
+      && get(a).data.get('deletedAt', null) == null
+      && get(a).data.get('pendingDeletionRequestId', null) == null;
+  }
+  function reopenedTeacherEdit() {
+    let d = request.resource.data;
+    let keys = ['teacherCode', 'fullName', 'normalizedName', 'phone', 'paymentType', 'category', 'location',
+      'notes', 'status', 'lifecycleStatus', 'validatedBy', 'validatedAt', 'inactivatedBy', 'inactivatedAt',
+      'updatedBy', 'updatedByName', 'updatedByRole', 'updatedAt'];
+    return d.diff(resource.data).affectedKeys().hasOnly(keys)
+      && d.get('teacherCode', '') is string && d.get('fullName', '') is string && d.get('normalizedName', '') is string
+      && d.get('phone', '') is string && d.get('paymentType', '') is string && d.get('category', '') is string
+      && d.get('location', '') is string && d.get('notes', '') is string && d.get('status', '') is string
+      && d.get('lifecycleStatus', '') is string && d.get('validatedBy', '') is string && d.get('validatedAt', '') is string
+      && d.get('inactivatedBy', '') is string && d.get('inactivatedAt', '') is string && d.get('updatedBy', '') is string
+      && d.get('updatedByName', '') is string && d.get('updatedByRole', '') is string && d.get('updatedAt', '') is string;
+  }
+  function safeNoticeReadFlag() {
+    let old = resource.data;
+    let id = old.get('entityId', '_none');
+    let collection = old.get('entity', '_none');
+    let ref = /databases/$(database)/documents/$(collection)/$(id);
+    let eventId = old.get('r03EventId', '');
+    let eventPath = /databases/$(database)/documents/eventos_r03/$(eventId == '' ? '_none' : eventId);
+    return collection in ['asignaciones', 'solicitudes_sistemas', 'solicitudes_compartidas', 'docentes', 'agenda_operativa_equipo']
+      && id is string && id.matches('^[a-zA-Z0-9_-]+$') && retainedCycle(old)
+      && exists(ref) && retainedCycle(get(ref).data)
+      && (eventId == '' || (exists(eventPath) && retainedCycle(get(eventPath).data)
+        && get(eventPath).data.get('entity', '') == collection && get(eventPath).data.get('entityId', '') == id))
+      && request.resource.data.get('readBy', []) is list && old.get('readBy', []) is list
+      && request.resource.data.readBy.hasOnly(old.get('readBy', []).concat([request.auth.uid]));
+  }
+  function cycleViewOpen() {
+    let fence = /databases/$(database)/documents/r04_control/c05-laboratory-fence;
+    let release = /databases/$(database)/documents/r04_control/release-policy;
+    // OPEN is preparation, not an active retirement. Only LOCKED/unknown
+    // states hide affected views; permission checks still apply below.
+    // This does not reopen any client write route.
+    let labState = exists(fence) ? get(fence).data.get('state', '') : 'OPEN';
+    let releaseState = exists(release) ? get(release).data.get('retirementState', 'OPEN') : 'OPEN';
+    return labState in ['OPEN', 'FINISHED'] && releaseState in ['OPEN', 'FINISHED'];
+  }
   function signedIn() { return request.auth != null; }
   function legacyMapping(u, legacy) {
     let path = /databases/$(database)/documents/mapeos_permisos/$(request.auth.uid);
@@ -25,7 +290,7 @@ service cloud.firestore {
     let aux = u.get('baseRole', '') == 'ADMIN_OPERATIVO';
     let grant = aux && id is string && id != '_none' && exists(path) ? get(path).data : {};
     return !aux ? u : (grant.get('status', '') == 'ACTIVE' && grant.get('userId', '') == request.auth.uid && grantCurrent(grant)
-      ? {'status': u.get('status', ''), 'permissionSchemaVersion': u.get('permissionSchemaVersion', 0),
+      ? {'status': u.get('status', ''), 'name': u.get('name', ''), 'permissionSchemaVersion': u.get('permissionSchemaVersion', 0),
          'identityAliasOf': u.get('identityAliasOf', null), 'baseRole': 'ADMIN_OPERATIVO', 'delegationId': id,
          'permissions': safeMap(grant, 'permissions'), 'scope': safeScope(safeMap(grant, 'scope')), 'capabilities': safeList(grant, 'capabilities')}
       : {});
@@ -66,8 +331,8 @@ service cloud.firestore {
     allow get: if signedIn() && (uid == request.auth.uid || general());
     // Own profile uses get; listing the directory requires institutional authority.
     allow list: if general();
-    allow create: if bootstrap(uid);
-    allow update: if signedIn() && protectedIdentity();
+    allow create: if clientWritesOpen() && (bootstrap(uid));
+    allow update: if clientWritesOpen() && (signedIn() && protectedIdentity());
     allow delete: if false;
   }
   match /bajas_usuarios/{id} { allow read, write: if false; }
@@ -85,7 +350,7 @@ service cloud.firestore {
   match /eventos_seguridad/{id} { allow read: if general(); allow write: if false; }
   match /avisos_seguridad/{id} {
     allow read: if active() && resource.data.recipient == request.auth.uid;
-    allow update: if active() && resource.data.recipient == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read == true;
+    allow update: if (clientWritesOpen() || (retirementFinished() && (true))) && (active() && resource.data.recipient == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) && request.resource.data.read == true);
     allow create, delete: if false;
   }
   function globalCatalog(key) { let u = user(); return hasModule(u, key, false) && (u.get('baseRole', '') in ['ADMIN_GENERAL', 'COORDINACION_ACADEMICA', 'ALTA_DOCENTES'] || u.get('scope', {}).get('programs', []).hasAny(['*'])); }
@@ -119,37 +384,38 @@ service cloud.firestore {
       && (id == '' || !exists(/databases/$(database)/documents/ciclos_retirados/$('id_' + id)));
   }
   match /ciclos_retirados/{id} { allow read, write: if false; }
+  match /consultas_ciclos_retirados/{id} { allow read, write: if false; }
   match /ciclo_control/{id} { allow read, write: if false; }
   match /ciclos/{id} {
-    allow read: if module('ciclos', false) || module('asignaciones', false) || module('dashboard', false) || module('docentes', false) || module('grupos', false);
+    allow read: if cycleViewOpen() && (module('ciclos', false) || module('asignaciones', false) || module('dashboard', false) || module('docentes', false) || module('grupos', false));
     allow write: if false;
   }
   match /programas/{id} {
     allow read: if resource != null && catalogRead('nomenclaturas', resource.get('id', ''));
-    allow create, update: if systems() && module('nomenclaturas', true) && inProgram(id);
-    allow delete: if systems() && module('nomenclaturas', true) && inProgram(id);
+    allow create, update, delete: if false; // Coordinated program and nomenclature changes use the server command.
   }
   match /nomenclaturas_programas/{id} {
     allow read: if catalogRead('nomenclaturas', resource.data.get('programCode', ''));
-    allow create: if systems() && module('nomenclaturas', true) && inProgram(request.resource.data.get('programCode', ''));
-    allow update: if systems() && module('nomenclaturas', true) && inProgram(resource.data.get('programCode', '')) && inProgram(request.resource.data.get('programCode', ''));
-    allow delete: if systems() && module('nomenclaturas', true) && inProgram(resource.data.get('programCode', ''));
+    allow create, update, delete: if false;
   }
   match /grupos/{id} {
-    allow read: if catalogRead('grupos', resource.data.get('programAbbreviation', ''));
-    allow create: if captureOpen(request.resource.data.cycleCode) && systems() && module('grupos', true) && inProgram(request.resource.data.programAbbreviation) && inCycle(request.resource.data.cycleCode);
-    allow update: if captureOpen(resource.data.cycleCode) && captureOpen(request.resource.data.cycleCode) && systems() && module('grupos', true) && inProgram(resource.data.programAbbreviation) && inProgram(request.resource.data.programAbbreviation) && inCycle(resource.data.cycleCode) && inCycle(request.resource.data.cycleCode);
-    allow delete: if captureOpen(resource.data.cycleCode) && systems() && module('grupos', true) && inProgram(resource.data.programAbbreviation) && inCycle(resource.data.cycleCode);
+    allow read: if cycleViewOpen() && (catalogRead('grupos', resource.data.get('programAbbreviation', '')));
+    allow create: if (clientWritesOpen() || (retirementFinished() && reopenedGroup(request.resource.data, id)))
+      && groupWrite(request.resource.data, request.resource.data);
+    allow update: if (clientWritesOpen() || (retirementFinished() && reopenedGroup(request.resource.data, id)
+      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['fullGroup', 'cycleCode', 'programAbbreviation', 'groupCode', 'section'])))
+      && groupWrite(request.resource.data, resource.data);
+    allow delete: if clientWritesOpen() && (captureOpen(resource.data.cycleCode) && systems() && module('grupos', true) && inProgram(resource.data.programAbbreviation) && inCycle(resource.data.cycleCode));
   }
-  function teacherScope(d, teacherId) { return general() || (delegated() && within('teachers', teacherId)) || (module('docentes', true) && (d.get('createdBy', '') == request.auth.uid || (user().get('baseRole', '') != 'ALTA_DOCENTES' && d.get('assignedCoordinatorIds', []).hasAny([request.auth.uid])))); }
+  function teacherScope(d, teacherId) { return general() || (delegated() && within('teachers', teacherId)) || (module('docentes', true) && (d.get('createdBy', '') == request.auth.uid || (user().get('baseRole', '') == 'ALTA_DOCENTES' ? d.get('assignedIntakeIds', []).hasAny([request.auth.uid]) : d.get('assignedCoordinatorIds', []).hasAny([request.auth.uid])))); }
   function teacherFields() { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teacherCode', 'fullName', 'normalizedName', 'phone', 'paymentType', 'category', 'location', 'notes', 'updatedBy', 'updatedByName', 'updatedByRole', 'updatedAt']); }
   function teacherUpdate(id) {
     let u = user(); let role = u.get('baseRole', ''); let keys = request.resource.data.diff(resource.data).affectedKeys(); let s = u.get('scope', {});
-    let own = resource.data.get('createdBy', '') == request.auth.uid || (role != 'ALTA_DOCENTES' && safeList(resource.data, 'assignedCoordinatorIds').hasAny([request.auth.uid]));
+    let own = resource.data.get('createdBy', '') == request.auth.uid || (role == 'ALTA_DOCENTES' ? safeList(resource.data, 'assignedIntakeIds').hasAny([request.auth.uid]) : safeList(resource.data, 'assignedCoordinatorIds').hasAny([request.auth.uid]));
     let adminScope = role == 'ADMIN_GENERAL' || (role == 'ADMIN_OPERATIVO' && s.get('teachers', []).hasAny(['*', id]));
     let ordinary = teacherCapture() && hasModule(u, 'docentes', true) && (adminScope || (role != 'ADMIN_OPERATIVO' && own)) && (role != 'ADMIN_OPERATIVO' || s.get('fields', []).hasAny(['*']) || keys.hasOnly(s.get('fields', []).concat(['updatedAt', 'updatedBy', 'updatedByName', 'updatedByRole']))) && resource.data.get('status', '') in ['PENDIENTE', 'VALIDADO'] && teacherFields();
     let sensitive = hasModule(u, 'docentes', true) && adminScope && (role == 'ADMIN_GENERAL' || (u.get('capabilities', []).hasAny(['VALIDATE_TEACHERS']) && (s.get('fields', []).hasAny(['*']) || keys.hasOnly(s.get('fields', []).concat(['updatedAt', 'updatedBy', 'updatedByName', 'updatedByRole']))))) && keys.hasOnly(['status', 'lifecycleStatus', 'validatedBy', 'validatedAt', 'inactivatedBy', 'inactivatedAt', 'assignedCoordinatorIds', 'assignedCoordinatorNames', 'updatedAt', 'updatedBy', 'updatedByName', 'updatedByRole']);
-    return valid(u) && (ordinary || sensitive);
+    return valid(u) && resource.data.get('deletedAt', '') in ['', null] && (ordinary || sensitive);
   }
   function teacherRead(id) {
     let u = user(); let role = u.get('baseRole', ''); let teachers = safeList(safeMap(u, 'scope'), 'teachers');
@@ -158,18 +424,19 @@ service cloud.firestore {
   }
   match /docentes/{id} {
     allow read: if resource != null && teacherRead(resource.get('id', ''));
-    allow create: if teacherCapture() && module('docentes', true) && request.resource.data.normalizedMoodleUser == id
+    allow create: if (clientWritesOpen() && (teacherCapture() && module('docentes', true) && request.resource.data.normalizedMoodleUser == id
       && request.resource.data.createdBy == request.auth.uid
       && (!auxiliary() || within('teachers', id))
-      && (general() || (request.resource.data.status == 'PENDIENTE' && request.resource.data.origin == 'MANUAL' && request.resource.data.get('assignedCoordinatorIds', []).hasOnly([request.auth.uid])));
-    allow update: if teacherUpdate(id);
-    allow delete: if teacherCapture() && (!auxiliary() || (module('docentes', true) && within('teachers', id))) && ((capability('VALIDATE_TEACHERS') && within('teachers', id) && resource.data.status == 'INACTIVO') || (module('docentes', true) && resource.data.createdBy == request.auth.uid && resource.data.status == 'PENDIENTE' && resource.data.lifecycleStatus == 'NUEVO'));
+      && (general() || (request.resource.data.status == 'PENDIENTE' && request.resource.data.origin == 'MANUAL' && request.resource.data.get('assignedCoordinatorIds', []).hasOnly([request.auth.uid])))))
+      || (retirementFinished() && reopenedTeacherCreate(request.resource.data,id));
+    allow update: if (clientWritesOpen() || (retirementFinished() && (reopenedTeacherEdit()))) && (teacherUpdate(id));
+    allow delete: if clientWritesOpen() && (teacherCapture() && (!auxiliary() || (module('docentes', true) && within('teachers', id))) && ((capability('VALIDATE_TEACHERS') && within('teachers', id) && resource.data.status == 'INACTIVO') || (module('docentes', true) && resource.data.createdBy == request.auth.uid && resource.data.status == 'PENDIENTE' && resource.data.lifecycleStatus == 'NUEVO')));
   }
   match /asignaturas/{id} {
     allow read: if module('asignaturas', false);
-    allow create: if systems() && module('asignaturas', true) && within('programs', '*') && request.resource.data.subjectId == id;
-    allow update: if systems() && module('asignaturas', true) && within('programs', '*') && request.resource.data.subjectId == resource.data.subjectId;
-    allow delete: if systems() && module('asignaturas', true) && within('programs', '*');
+    allow create: if (clientWritesOpen() || (retirementFinished() && (catalogSubject(request.resource.data)))) && (systems() && module('asignaturas', true) && within('programs', '*') && request.resource.data.subjectId == id);
+    allow update: if (clientWritesOpen() || (retirementFinished() && (catalogSubject(request.resource.data)))) && (systems() && module('asignaturas', true) && within('programs', '*') && request.resource.data.subjectId == resource.data.subjectId);
+    allow delete: if clientWritesOpen() && (systems() && module('asignaturas', true) && within('programs', '*'));
   }
   function assignmentRead() {
     let u = user(); let s = u.get('scope', {});
@@ -189,11 +456,26 @@ service cloud.firestore {
       && (administrative || (role != 'ADMIN_OPERATIVO' && ((own && ordinary) || (role == 'COORDINACION_ACADEMICA' && s.get('cycles', []).hasAny(['*', d.get('cycle', '')]) && enrollmentsOnly()))));
   }
   match /asignaciones/{id} {
-    allow read: if assignmentRead();
-    allow create: if assignmentCapture(request.resource.data) && module('asignaciones', true) && inProgram(request.resource.data.program) && inCycle(request.resource.data.cycle) && request.resource.data.createdBy == request.auth.uid && request.resource.data.moodleId == request.resource.data.normalizedMoodleId && request.resource.data.cycle is string && request.resource.data.group is string && request.resource.data.subjectId is string && request.resource.data.teacherMoodleUser is string && (general() || request.resource.data.status == 'EN_CAPTURA');
-    allow update: if resource != null && assignmentUpdate();
-    allow delete: if assignmentCapture(resource.data) && module('asignaciones', true) && inProgram(resource.data.program) && inCycle(resource.data.cycle) && ((systems() && capability('OPERATE_EXCEPTIONAL_CHANGE')) || (user().get('baseRole','') == 'COORDINACION_ACADEMICA' && resource.data.get('assignmentType','') == 'ESPECIAL'));
+    allow read: if cycleViewOpen() && (assignmentRead());
+    allow create: if false; // R03 creates through a validated atomic command.
+    // R03: academic edits, links and Moodle reconciliation commit with their audit/event in server.
+    allow update: if false;
+    allow delete: if false; // R04: only the validated server operation can delete.
   }
+  // Private snapshots and commands are never exposed through ordinary Firestore reads.
+  match /recuperacion_asignaciones/{id} { allow read, write: if false; }
+  match /bajas_captura_r04/{id} { allow read, write: if false; }
+  match /retiros_moodle_r04/{id} { allow read, write: if false; }
+  match /solicitudes_baja_r04/{id} { allow read, write: if false; }
+  match /operaciones_r04/{id} { allow read, write: if false; }
+  match /r04_control/{id} { allow read, write: if false; }
+  // Copy census, readers and reservations are written only by validated server operations.
+  match /r04_copy_catalog/{id} { allow read, write: if false; }
+  match /r04_copy_gates/{id} { allow read, write: if false; }
+  match /r04_copy_readers/{id} { allow read, write: if false; }
+  match /r04_copy_jobs/{id} { allow read, write: if false; }
+  match /r04_copy_subjects/{id} { allow read, write: if false; }
+  match /r04_copy_derivatives/{id} { allow read, write: if false; }
   function requestCapture(d) {
     let c=currentCycle(); let id=d.get('sourceAssignmentId','_none');
     let path=/databases/$(database)/documents/asignaciones/$(id);
@@ -201,19 +483,18 @@ service cloud.firestore {
   }
   function requestScope(d) { return general() || (module('solicitudes', false) && (inProgram(d.get('sourceProgram', '')) || inProgram(d.get('destinationProgram', '')) || d.requestedBy == request.auth.uid)); }
   match /solicitudes_compartidas/{id} {
-    allow read: if requestScope(resource.data);
-    allow create: if requestCapture(request.resource.data) && module('solicitudes', true) && request.resource.data.requestedBy == request.auth.uid && request.resource.data.status == 'PENDIENTE' && inProgram(request.resource.data.destinationProgram);
-    allow update: if (request.resource.data.status != 'ACEPTADA' || requestCapture(resource.data)) && module('solicitudes', true) && (general() || inProgram(resource.data.sourceProgram) || (resource.data.requestedBy == request.auth.uid && request.resource.data.status == 'CANCELADA'))
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'responseObservations', 'respondedBy', 'respondedByName', 'respondedByRole', 'respondedAt', 'updatedAt', 'createdEntityId'])
-      && request.resource.data.respondedBy == request.auth.uid;
+    allow read: if cycleViewOpen() && (requestScope(resource.data));
+    allow create, update: if false;
     allow delete: if false;
   }
   match /solicitudes_sistemas/{id} {
-    allow read: if systemRequestRead();
-    allow create: if !retainedCycle(request.resource.data) ? false : module('solicitudes', true) && request.resource.data.requestedBy == request.auth.uid && request.resource.data.status == 'PENDIENTE';
-    allow update: if !retainedCycle(request.resource.data) ? false : institutionalModule('solicitudes', true) && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.requestedBy == resource.data.requestedBy;
-    allow delete: if institutionalModule('solicitudes', true);
+    allow read: if cycleViewOpen() && (systemRequestRead());
+    allow create, update, delete: if false;
   }
+  match /operaciones_r03/{id} { allow read, write: if false; }
+  match /intenciones_r03/{id} { allow read, write: if false; }
+  match /claves_asignacion_r03/{id} { allow read, write: if false; }
+  match /eventos_r03/{id} { allow read, write: if false; }
   function institutionalModule(key, edit) {
     let u = user();
     return hasModule(u, key, edit) && (u.get('baseRole', '') == 'ADMIN_GENERAL' ||
@@ -225,16 +506,17 @@ service cloud.firestore {
       (role == 'ADMIN_OPERATIVO' && safeList(safeMap(u, 'scope'), 'programs').hasAny(['*'])) || resource.data.get('requestedBy', '') == request.auth.uid);
   }
   match /bitacora/{id} {
-    allow read: if institutionalModule('bitacora', false);
-    allow create: if active() && request.resource.data.source == 'CLIENTE' && request.resource.data.integrity == 'NO_VERIFICADO' && request.resource.data.createdAt is string;
+    allow read: if cycleViewOpen() && (institutionalModule('bitacora', false));
+    allow create: if clientWritesOpen() && (active() && request.resource.data.source == 'CLIENTE' && request.resource.data.integrity == 'NO_VERIFICADO' && request.resource.data.createdAt is string);
     allow update, delete: if false;
   }
   function validMeet(id) { let d = request.resource.data; return d.assignmentId == id && d.assignmentId is string && d.cycle is string && d.meetUrl is string && d.status in ['PENDIENTE', 'REVISADA', 'GENERADA'] && d.observations is string && d.createdBy is string && d.createdByName is string && d.createdByRole is string && d.createdAt is string && d.updatedBy == request.auth.uid && d.updatedByName is string && d.updatedByRole is string && d.updatedAt is string; }
   match /ligas_meet/{id} {
-    allow read: if module('ligasMeet', false) && (academic() || within('programs', '*') || inCycle(resource.data.cycle));
-    allow create: if !retainedCycle(request.resource.data) ? false : systems() && module('ligasMeet', true) && inCycle(request.resource.data.cycle) && request.resource.data.createdBy == request.auth.uid && validMeet(id);
-    allow update: if !retainedCycle(request.resource.data) ? false : systems() && module('ligasMeet', true) && inCycle(resource.data.cycle) && inCycle(request.resource.data.cycle) && validMeet(id) && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt;
-    allow delete: if systems() && module('ligasMeet', true) && inCycle(resource.data.cycle);
+    allow read: if cycleViewOpen() && (module('ligasMeet', false) && (academic() || within('programs', '*') || inCycle(resource.data.cycle)));
+    allow create: if (clientWritesOpen() || (retirementFinished() && (reopenedMeet(request.resource.data, id)))) && (!retainedCycle(request.resource.data) ? false : systems() && module('ligasMeet', true) && inCycle(request.resource.data.cycle) && request.resource.data.createdBy == request.auth.uid && validMeet(id));
+    allow update: if (clientWritesOpen() || (retirementFinished() && (reopenedMeet(request.resource.data, id)))) && (!retainedCycle(request.resource.data) ? false : systems() && module('ligasMeet', true) && inCycle(resource.data.cycle) && inCycle(request.resource.data.cycle) && validMeet(id) && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt);
+    allow delete: if (clientWritesOpen() || (retirementFinished() && resource.data.assignmentId == id && reopenedMeet(resource.data,id)))
+      && (systems() && module('ligasMeet', true) && inCycle(resource.data.cycle));
   }
   function moodleRead() {
     let u = user(); let s = safeMap(u, 'scope');
@@ -252,41 +534,57 @@ service cloud.firestore {
     return hasModule(u, 'moodle', true) && (u.get('baseRole', '') == 'ADMIN_GENERAL' ||
       (u.get('baseRole', '') == 'ADMIN_OPERATIVO' && safeList(u, 'capabilities').hasAny(['MANAGE_MOODLE_TEMPLATES']) && safeList(safeMap(u, 'scope'), 'programs').hasAny(['*', resource.data.get('programCode', '')])));
   }
+  // Once a versioned template catalogue exists, client writes to the legacy
+  // collection must stop. Cloud Functions stage rows and switch the pointer
+  // atomically; Admin SDK writes do not use these client rules.
+  function templateCatalogVersioned() {
+    return exists(/databases/$(database)/documents/configuracion/moodle_catalogo_plantillas);
+  }
   match /moodle_categorias/{id} {
     allow read: if moodleRead();
-    allow create: if moodleWrite(false) && request.resource.data.categoryNumber is string && request.resource.data.programName is string && request.resource.data.status in ['Activo', 'Inactivo'];
-    allow update: if moodleWrite(true) && request.resource.data.categoryNumber is string && request.resource.data.programName is string && request.resource.data.status in ['Activo', 'Inactivo'];
-    allow delete: if moodleDelete();
+    // Category writes validate programme and assignment references atomically on server.
+    allow create, update, delete: if false;
   }
   match /moodle_plantillas/{id} {
     allow read: if moodleRead();
-    allow create: if moodleWrite(false) && request.resource.data.templateCourse is string && request.resource.data.name is string && request.resource.data.modality is string && request.resource.data.status in ['Activo', 'Inactivo'];
-    allow update: if moodleWrite(true) && request.resource.data.templateCourse is string && request.resource.data.name is string && request.resource.data.modality is string && request.resource.data.status in ['Activo', 'Inactivo'];
-    allow delete: if moodleDelete();
+    allow create, update, delete: if false;
+  }
+  match /moodle_catalogos_plantillas/{id} {
+    allow read: if moodleRead();
+    allow create, update, delete: if false;
+    match /filas/{rowId} {
+      allow read: if moodleRead() && templateCatalogVersioned()
+        && get(/databases/$(database)/documents/configuracion/moodle_catalogo_plantillas).data.catalogoActivoVersionId == id;
+      allow create, update, delete: if false;
+    }
   }
   match /configuracion/{id} {
-    allow read: if (id == 'docentes' && module('docentes', false)) || (id == 'notificaciones_asignaciones' && systems() && module('bitacora', false));
-    allow create, update: if (id == 'docentes' && module('docentes', true) && request.resource.data.keys().hasOnly(['lastMoodleTeacherNumber', 'updatedAt', 'updatedBy', 'updatedByName']) && request.resource.data.lastMoodleTeacherNumber is int)
-      || (id == 'notificaciones_asignaciones' && general() && request.resource.data.updatedBy == request.auth.uid);
+    allow read: if (id == 'docentes' && module('docentes', false)) || (id == 'notificaciones_asignaciones' && systems() && module('bitacora', false)) || (id == 'moodle_catalogo_plantillas' && moodleRead());
+    allow create, update: if (clientWritesOpen() || (retirementFinished() && ((id == 'docentes' && request.resource.data.get('updatedAt', '') is string && request.resource.data.get('updatedBy', '') is string && request.resource.data.get('updatedByName', '') is string)
+      || (id == 'notificaciones_asignaciones' && alertConfigShape(request.resource.data))))) && ((id == 'docentes' && module('docentes', true) && request.resource.data.keys().hasOnly(['lastMoodleTeacherNumber', 'updatedAt', 'updatedBy', 'updatedByName']) && request.resource.data.lastMoodleTeacherNumber is int)
+      || (id == 'notificaciones_asignaciones' && general() && request.resource.data.updatedBy == request.auth.uid));
     allow delete: if false;
   }
   match /notificaciones/{id} {
-    allow read: if general() || (delegated() && within('programs', '*')) || (active() && resource.data.get('targetUserId', '') == request.auth.uid);
-    allow create: if !retainedCycle(request.resource.data) ? false : active() && request.resource.data.actorId == request.auth.uid && request.resource.data.type in ['DOCENTE_NUEVO', 'DOCENTE_VALIDADO', 'ASIGNACIONES_HITO', 'CLASE_COMPARTIDA', 'SOLICITUD_SISTEMAS', 'AGENDA_EQUIPO', 'ASIGNACION_MODIFICADA'] && (request.resource.data.target == 'SISTEMAS' || general());
-    allow update: if !retainedCycle(request.resource.data) ? false : (general() || (active() && resource.data.get('targetUserId', '') == request.auth.uid)) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);
+    allow read: if cycleViewOpen() && (general() || (delegated() && within('programs', '*')) || (active() && resource.data.get('targetUserId', '') == request.auth.uid));
+    allow create: if (clientWritesOpen() && (!retainedCycle(request.resource.data) ? false : active() && request.resource.data.actorId == request.auth.uid && request.resource.data.type in ['DOCENTE_NUEVO', 'DOCENTE_VALIDADO', 'ASIGNACIONES_HITO', 'CLASE_COMPARTIDA', 'SOLICITUD_SISTEMAS', 'AGENDA_EQUIPO', 'ASIGNACION_MODIFICADA'] && (request.resource.data.target == 'SISTEMAS' || general())))
+      || (retirementFinished() && safeCatalogNotice(request.resource.data,id));
+    allow update: if (clientWritesOpen() || (retirementFinished() && (safeNoticeReadFlag()))) && (!retainedCycle(request.resource.data) ? false : (general() || (active() && resource.data.get('targetUserId', '') == request.auth.uid)) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']));
     allow delete: if false;
   }
   match /agenda_operativa_equipo/{id} {
-    allow read: if systems() && module('dashboard', false);
-    allow create: if !retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && request.resource.data.createdBy == request.auth.uid && request.resource.data.scope == 'EQUIPO' && request.resource.data.title is string && request.resource.data.column is string && request.resource.data.priority is string;
-    allow update: if !retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && request.resource.data.scope == 'EQUIPO' && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdByName == resource.data.createdByName && request.resource.data.createdAt == resource.data.createdAt && delegatedFields();
-    allow delete: if systems() && module('dashboard', true);
+    allow read: if cycleViewOpen() && (systems() && module('dashboard', false));
+    allow create: if (clientWritesOpen() || (retirementFinished() && (agendaShape(request.resource.data)))) && (!retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && request.resource.data.createdBy == request.auth.uid && request.resource.data.scope == 'EQUIPO' && request.resource.data.title is string && request.resource.data.column is string && request.resource.data.priority is string);
+    allow update: if (clientWritesOpen() || (retirementFinished() && (agendaShape(request.resource.data)))) && (!retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && request.resource.data.scope == 'EQUIPO' && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdByName == resource.data.createdByName && request.resource.data.createdAt == resource.data.createdAt && delegatedFields());
+    allow delete: if (clientWritesOpen() || (retirementFinished() && agendaShape(resource.data) && resource.data.scope == 'EQUIPO'))
+      && (systems() && module('dashboard', true));
   }
   match /agenda_operativa_privada/{owner}/actividades/{id} {
-    allow read: if systems() && module('dashboard', false) && owner == request.auth.uid;
-    allow create: if !retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && owner == request.auth.uid && request.resource.data.scope == 'PRIVADA' && request.resource.data.ownerId == request.auth.uid && request.resource.data.createdBy == request.auth.uid && request.resource.data.title is string && request.resource.data.column is string && request.resource.data.priority is string;
-    allow update: if !retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && owner == request.auth.uid && resource.data.ownerId == request.auth.uid && request.resource.data.scope == 'PRIVADA' && request.resource.data.ownerId == resource.data.ownerId && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdByName == resource.data.createdByName && request.resource.data.createdAt == resource.data.createdAt;
-    allow delete: if systems() && module('dashboard', true) && owner == request.auth.uid && resource.data.ownerId == request.auth.uid;
+    allow read: if cycleViewOpen() && (systems() && module('dashboard', false) && owner == request.auth.uid);
+    allow create: if (clientWritesOpen() || (retirementFinished() && (agendaShape(request.resource.data)))) && (!retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && owner == request.auth.uid && request.resource.data.scope == 'PRIVADA' && request.resource.data.ownerId == request.auth.uid && request.resource.data.createdBy == request.auth.uid && request.resource.data.title is string && request.resource.data.column is string && request.resource.data.priority is string);
+    allow update: if (clientWritesOpen() || (retirementFinished() && (agendaShape(request.resource.data)))) && (!retainedCycle(request.resource.data) ? false : systems() && module('dashboard', true) && owner == request.auth.uid && resource.data.ownerId == request.auth.uid && request.resource.data.scope == 'PRIVADA' && request.resource.data.ownerId == resource.data.ownerId && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdByName == resource.data.createdByName && request.resource.data.createdAt == resource.data.createdAt);
+    allow delete: if (clientWritesOpen() || (retirementFinished() && agendaShape(resource.data) && resource.data.scope == 'PRIVADA'))
+      && (systems() && module('dashboard', true) && owner == request.auth.uid && resource.data.ownerId == request.auth.uid);
   }
   match /{document=**} { allow read, write: if false; }
  }

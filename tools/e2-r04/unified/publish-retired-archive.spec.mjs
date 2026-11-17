@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,copyFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {publishRetiredArchive} from './publish-retired-archive.mjs';
+const root='C:/Users/Lizett Mendez/Documents/Codex/2026-09-11/yaml-continuemos-el-proyecto-spai-tup/verificacion-4225-b126feeea24e41588497ae9904666c8f/runtime/.local/unified-working/working-copy/operator/operator-artifacts/plan-XEnzQ6';
+const temp=await mkdtemp(join(tmpdir(),'spai-r04-publish-')),src=join(temp,'source'),dest=join(temp,'custody');
+await mkdir(src);for(const n of ['manifiesto.json','copia.json'])await copyFile(join(root,n),join(src,n));
+const manifest=JSON.parse(await readFile(join(src,'manifiesto.json'),'utf8'));
+const first=await publishRetiredArchive({folder:src,manifest},dest);
+assert.deepEqual(await publishRetiredArchive({folder:src,manifest},dest),first);
+await writeFile(join(src,'copia.json'),'contenido alterado');
+await assert.rejects(()=>publishRetiredArchive({folder:src,manifest},dest));
+await assert.rejects(()=>publishRetiredArchive({folder:src,manifest:{...manifest,state:'PREPARANDO'}},dest));
+console.log('PASS: copia verificada, reintento idempotente y rechazo de copia alterada o no verificada.');

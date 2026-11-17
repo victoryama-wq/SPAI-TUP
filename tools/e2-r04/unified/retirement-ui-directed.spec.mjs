@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const read=p=>readFile(new URL('../../../src/app/'+p,import.meta.url),'utf8');
+const recovery=await read('features/audit/pages/assignment-recovery-page.component.html');
+const retired=await read('features/audit/pages/retired-cycle-query.component.html');
+const cycles=await read('features/cycles/pages/cycles-page.component.html');
+const cycleCode=await read('features/cycles/pages/cycles-page.component.ts');
+const operator=await read('features/cycles/pages/cycle-retirement-operator.component.ts');
+assert(!recovery.includes('Control de copias')&&!recovery.includes('<spai-copy-control'));
+assert(retired.includes('Abrir consulta privada')&&retired.includes('Eliminar datos</button>')&&retired.includes('type="button" disabled'));
+assert(cycles.includes('canRetireCycle(cycle)')&&cycles.includes('(click)="retireCycle(cycle)"'));
+assert(cycleCode.includes("user?.baseRole === 'ADMIN_GENERAL'")&&cycleCode.includes('this.canDeleteCycle(cycle)'));
+assert(operator.includes("this.cycles().some(c => c.id === requested)")&&operator.includes("this.open('prepare'); this.cycleId = requested"));
+console.log('PASS estático: sin panel de copias; retiro sólo en histórico elegible y modal preseleccionado; eliminación definitiva explícitamente no habilitada.');

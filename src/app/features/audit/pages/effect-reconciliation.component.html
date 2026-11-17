@@ -1,0 +1,61 @@
+<section class="panel" aria-labelledby="effect-title">
+  <header>
+    <div><span>BITÁCORA · SEGUIMIENTO CONTROLADO</span><h3 id="effect-title">Conciliación de operaciones</h3>
+      <p>Permite revisar si un correo se envió o si una baja de acceso a una cuenta se completó. No reenvía correos ni elimina cuentas.</p></div>
+    <button type="button" class="secondary" (click)="refresh()" [disabled]="loading()">{{ unavailable() ? 'Comprobar disponibilidad' : 'Actualizar seguimiento' }}</button>
+  </header>
+  @if (message()) { <p class="notice" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  @if (unavailable()) { <p class="notice" role="status"><strong>Conciliación no habilitada</strong><br>Esta función está desactivada en SPAI. No es necesario usarla para dar de baja o recuperar una asignación. Su activación requiere autorización; comprobar la disponibilidad no la activa.</p> }
+  @if (!unavailable() && !error()) { <label class="filter"><input type="checkbox" [checked]="uncertainOnly()" (change)="uncertainOnly.set(!uncertainOnly())"> Mostrar sólo resultados inciertos</label> }
+  @if (loading()) { <p class="notice" role="status">Consultando operaciones…</p> }
+  @else if (!unavailable() && !error() && list().length === 0) { <p class="notice">No hay operaciones que coincidan.</p> }
+  @else if (list().length) {
+    <div class="table-wrap"><table>
+      <thead><tr><th>Operación</th><th>Destinatario</th><th>Fecha</th><th>Resultado</th><th>Acción</th></tr></thead>
+      <tbody>@for (row of list(); track row.operationId) {
+        <tr><td><strong>{{ kind(row) }}</strong><small>{{ row.label || 'Sin descripción' }}</small></td>
+          <td>{{ row.destination || 'No disponible en esta vista' }}</td>
+          <td>{{ row.startedAt ? (row.startedAt | date:'dd/MM/yyyy · HH:mm') : 'Sin fecha registrada' }}</td>
+          <td><span class="badge" [class.uncertain]="row.uncertain">{{ status(row) }}</span></td>
+          <td><button type="button" class="secondary" (click)="open(row,$event)">{{ row.canResolve ? 'Revisar y resolver' : 'Ver detalle' }}</button></td>
+        </tr>
+      }</tbody>
+    </table></div>
+  }
+</section>
+<dialog #dialog (cancel)="close($event)" aria-labelledby="effect-dialog-title">
+  @if (selected(); as row) {
+    <header><div><span>CONCILIACIÓN CONTROLADA</span><h3 id="effect-dialog-title">{{ kind(row) }}</h3></div>
+      <button type="button" class="secondary" aria-label="Cerrar" (click)="close()" [disabled]="busy()">×</button></header>
+    <div class="body">
+      <dl>
+        <div><dt>Resultado</dt><dd>{{ status(row) }}</dd></div>
+        <div><dt>Destinatario</dt><dd>{{ row.destination || 'No disponible en esta vista' }}</dd></div>
+        <div><dt>Folio</dt><dd>{{ row.operationId }}</dd></div>
+        <div><dt>Evidencia disponible</dt><dd>{{ row.lastError || row.receipt || 'Sin acuse disponible' }}</dd></div>
+      </dl>
+      @if(row.providerProof) {
+        <p class="notice"><strong>Comprobante del transporte simulado</strong><br><code data-testid="simulated-provider-proof">{{row.providerProof}}</code></p>
+      }
+      @if(row.resolution; as r) {
+        <p class="notice"><strong>Resolución registrada por {{ r.actor.name }}</strong><br>{{ r.at | date:'dd/MM/yyyy · HH:mm' }} · {{ r.observation }}<br>{{ r.reason }}<br>{{ r.evidence }}</p>
+      }
+      @if(row.canResolve) {
+        <p class="notice">Declara sólo lo que puedas respaldar. Resolver no reenvía correos ni elimina cuentas.</p>
+        <label>Resultado comprobado <select [ngModel]="outcome()" (ngModelChange)="outcome.set($event)" [disabled]="busy() || unknown()">
+          <option value="">Selecciona un resultado</option><option value="CONFIRMED">Confirmado</option><option value="FAILED">No se completó</option>
+        </select></label>
+        <label>Motivo obligatorio <textarea maxlength="500" [ngModel]="reason()" (ngModelChange)="reason.set($event)" [disabled]="busy() || unknown()"></textarea></label>
+        <label>Referencia de evidencia <input maxlength="500" [ngModel]="evidence()" (ngModelChange)="evidence.set($event)" [disabled]="busy() || unknown()"></label>
+        <label class="filter"><input type="checkbox" [checked]="quiesced()" (change)="quiesced.set(!quiesced())" [disabled]="busy() || unknown()"> Verifiqué que el intento terminó y que la evidencia respalda el resultado.</label>
+      }
+      @if(modalError()) { <p class="notice error" role="alert">{{ modalError() }}</p> }
+    </div>
+    <footer>
+      <button type="button" class="secondary" (click)="close()" [disabled]="busy()">{{ row.canResolve && !unknown() ? 'Cancelar' : 'Cerrar' }}</button>
+      @if(unknown()) { <button type="button" class="secondary" (click)="inspect()" [disabled]="busy()">Consultar resultado</button> }
+      @else if(row.canResolve) { <button type="button" class="primary" (click)="resolve()" [disabled]="!valid() || busy()">Registrar resolución</button> }
+    </footer>
+  }
+</dialog>

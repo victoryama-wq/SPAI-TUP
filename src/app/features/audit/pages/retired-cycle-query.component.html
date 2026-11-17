@@ -1,0 +1,73 @@
+<section class="private-content" aria-labelledby="retired-heading">
+  <div class="private-heading">
+    <div><span>{{firebaseCustody ? 'ARCHIVO DE CICLOS · SPAI' : 'ARCHIVO DE CICLOS · CUSTODIA SIMULADA'}}</span><h3 id="retired-heading">Consulta privada · Sólo lectura</h3></div>
+    @if(page();as result){<p class="expiry"><strong>Vence</strong> {{result.expiresAt|date:'dd/MM/yyyy · HH:mm':'-0500'}} (Cancún)</p>}
+  </div>
+  @if(state()==='loading'){<p class="feedback" role="status">Verificando el archivo y tu autorización…</p>}
+  @if(message()){<p class="feedback" [class.alert]="state()!=='idle'" [attr.role]="state()==='idle'?'status':'alert'">{{message()}}</p>}
+  @if(awaitingDeletion()&&!deleteTarget()&&state()!=='denied'&&state()!=='loading'){
+    <div class="feedback" role="status">Hay una eliminación cuyo resultado falta consultar. No se repetirá la ejecución.
+      <button type="button" [disabled]="deleting()" (click)="checkDeletion()">Consultar resultado de eliminación</button>
+      @if(canVerifyDeletion()){<button type="button" [disabled]="deleting()" (click)="checkDeletion(true)">Verificar resultado registrado</button>}
+      @if(canResumeDeletion()){<button type="button" [disabled]="deleting()" (click)="checkDeletion(false,true)">Reanudar eliminación confirmada</button>}
+      @if(deleteMessage()){<p>{{deleteMessage()}}</p>}
+    </div>
+  }
+  @if(!selected()){
+    @for(c of cycles();track c.id){
+      <div class="cycle-row"><strong>Ciclo retirado {{c.code}}</strong><button type="button" [disabled]="state()==='loading'" (click)="open(c)">Abrir consulta privada</button><button type="button" [disabled]="!canDeleteFixture(c)" title="Solicitar la eliminación de la copia seleccionada del ciclo" (click)="askDelete(c)">Eliminar datos</button></div>
+    } @empty {
+      @if(state()==='idle'){<p class="feedback">No hay ciclos retirados disponibles en tu ámbito.</p>}
+    }
+    @if(state()==='denied'||state()==='error'){<button type="button" (click)="list()">Volver a verificar acceso</button>}
+  } @else {
+    <div class="cycle-row"><strong>Ciclo {{selected()!.code}}</strong><button type="button" (click)="list()">Volver a ciclos retirados</button></div>
+    @if(state()==='idle'||state()==='error'){<button type="button" (click)="open(selected()!)">Reintentar consulta privada</button>}
+  }
+  @if(page();as result){
+    <div class="sections" aria-label="Contenido del ciclo">
+      <button type="button" [attr.aria-pressed]="result.section==='groups'" (click)="read('page','groups',0)">Grupos</button>
+      <button type="button" [attr.aria-pressed]="result.section==='assignments'" (click)="read('page','assignments',0)">Asignaciones</button>
+    </div>
+    <div class="table-frame"><table [attr.aria-label]="result.section==='groups'?'Grupos del ciclo retirado':'Asignaciones del ciclo retirado'">
+      <thead><tr>
+        @if(result.section==='groups'){<th>Grupo</th><th>Programa</th>}
+        @else{<th>ID Moodle</th><th>Materia</th><th>Grupo y vínculos</th><th>Programa</th><th>Estado anterior</th>}
+      </tr></thead>
+      <tbody>
+        @for(row of result.rows;track row.id){<tr>
+          @if(result.section==='groups'){<td><strong>{{row.name}}</strong></td><td>{{row.program}}</td>}
+          @else{<td>{{row.moodleId||'Sin ID registrado'}}</td><td><strong>{{row.subject}}</strong></td>
+            <td>{{row.group}}@if(row.sharedGroups?.length){<small>Compartidos: {{row.sharedGroups!.join(', ')}}</small>}</td>
+            <td>{{row.program}}</td><td>{{label(row.previousStatus)}}</td>}
+        </tr>}
+        @empty{<tr><td [attr.colspan]="result.section==='groups'?2:5">La copia verificada no contiene registros en esta sección.</td></tr>}
+      </tbody>
+    </table></div>
+    @if(result.offset||result.next!==null){
+      <div class="sections">
+        <button type="button" [disabled]="!result.offset" (click)="read('page',result.section,result.offset-20)">Anterior</button>
+        <span>{{result.offset+1}}–{{result.offset+result.rows.length}} de {{result.total}}</span>
+        <button type="button" [disabled]="result.next===null" (click)="read('page',result.section,result.next!)">Siguiente</button>
+      </div>
+    }
+  }
+</section>
+@if(deleteTarget();as target){
+  <div class="fixture-overlay" role="presentation">
+    <section class="fixture-dialog" role="dialog" aria-modal="true" aria-labelledby="fixture-delete-title">
+      <h3 id="fixture-delete-title">Eliminar ciclo retirado {{target.code}}</h3>
+      @if(firebaseCustody){<p>Se eliminará la copia seleccionada de este ciclo en Firebase si sus dependencias están resueltas. La acción no elimina cursos en Moodle ni autoriza borrar otras copias.</p>}
+      @else{<p>Se eliminará la copia local seleccionada de esta demo si no tiene dependencias protegidas. No modifica el hosting ni elimina otros respaldos.</p>}
+      <label for="fixture-delete-reason">Motivo obligatorio</label>
+      <textarea id="fixture-delete-reason" [(ngModel)]="deleteReason" [disabled]="deleting()" maxlength="500"></textarea>
+      <label><input type="checkbox" [(ngModel)]="deleteConfirmed" [disabled]="deleting()"> Confirmo la eliminación de esta copia.</label>
+      @if(deleteMessage()){<p role="alert">{{deleteMessage()}}</p>}
+      <div class="sections"><button type="button" (click)="closeDelete()" [disabled]="deleting()">Cerrar</button>
+        @if(awaitingDeletion()) { <button type="button" (click)="checkDeletion()" [disabled]="deleting()">Consultar resultado</button>
+          @if(canVerifyDeletion()){<button type="button" [disabled]="deleting()" (click)="checkDeletion(true)">Verificar resultado registrado</button>}
+          @if(canResumeDeletion()){<button type="button" [disabled]="deleting()" (click)="checkDeletion(false,true)">Reanudar eliminación confirmada</button>} }
+        @else { <button type="button" (click)="deleteFixture()" [disabled]="deleting()||!deleteConfirmed||deleteReason.trim().length<4">{{deleting()?'Comprobando…':'Confirmar eliminación'}}</button> }</div>
+    </section>
+  </div>
+}

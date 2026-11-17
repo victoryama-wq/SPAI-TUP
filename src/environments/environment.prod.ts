@@ -1,6 +1,8 @@
 export const environment = {
   mode: 'production' as 'local' | 'production',
   production: true,
+  protectedOperations: true,
+  r04FirebasePrepared: true,
   demoAccounts: [] as { uid: string; email: string; name: string }[],
   firebase: {
     apiKey: 'AIzaSyDEwZ9KmHu4G5EimzZunaFg-NDp-TSBUno',

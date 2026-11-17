@@ -1,3 +1,4 @@
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
 import { inject, Injectable } from '@angular/core';
 import { orderBy } from 'firebase/firestore';
 import { FirestoreRepository } from '../../../core/data/firestore.repository';
@@ -7,6 +8,8 @@ export type SharedRequestStatus = 'PENDIENTE' | 'ACEPTADA' | 'RECHAZADA' | 'CANC
 export type OperationalRequestType = 'COMPARTIR_CLASE' | 'REABRIR_CAPTURA' | 'ALTA_GRUPO' | 'ASIGNACION_ESPECIAL';
 
 export interface SharedClassRequest {
+  revision?: number;
+  legacyManagement?: {kind: string; operationId: string; actorId: string; at: string};
   id: string;
   requestType?: OperationalRequestType;
   cycle: string;
@@ -100,133 +103,44 @@ export const SHARED_REQUESTS_COLLECTION = 'solicitudes_compartidas';
 @Injectable({ providedIn: 'root' })
 export class SharedRequestsRepository extends FirestoreRepository<SharedClassRequest> {
   readonly requests = this.items;
+  private readonly operations=inject(R03OperationsService);
 
   constructor() {
     super(inject(FIREBASE_DB), SHARED_REQUESTS_COLLECTION, orderBy('updatedAt', 'desc'));
   }
 
-  createRequest(payload: CreateSharedRequestPayload): string {
-    const timestamp = new Date().toISOString();
-    const documentId = this.createRequestId(payload);
-    const requestType = payload.requestType ?? 'COMPARTIR_CLASE';
-
-    void this.setDocument(documentId, {
-      requestType,
-      cycle: payload.cycle.trim(),
-      sourceAssignmentId: payload.sourceAssignmentId ?? '',
-      destinationAssignmentId: '',
-      sourceCoordination: this.normalizeName(payload.sourceCoordination ?? ''),
-      destinationCoordination: this.normalizeName(payload.destinationCoordination ?? ''),
-      sourceProgram: payload.sourceProgram?.trim().toUpperCase() ?? '',
-      destinationProgram: payload.destinationProgram?.trim().toUpperCase() ?? '',
-      sourceGroup: payload.sourceGroup?.trim().toUpperCase() ?? '',
-      destinationGroup: payload.destinationGroup?.trim().toUpperCase() ?? '',
-      subjectId: payload.subjectId?.trim().toUpperCase() ?? '',
-      subjectName: this.normalizeName(payload.subjectName ?? ''),
-      moodleId: payload.moodleId?.trim().toLowerCase() ?? '',
-      teacherMoodleUser: payload.teacherMoodleUser?.trim().toLowerCase() ?? '',
-      teacherName: this.normalizeName(payload.teacherName ?? ''),
-      targetCycle: payload.targetCycle?.trim() ?? '',
-      requestedProgram: payload.requestedProgram?.trim().toUpperCase() ?? '',
-      reason: payload.reason?.trim() ?? '',
-      groupFullGroup: payload.groupFullGroup?.trim().toUpperCase() ?? '',
-      groupCode: payload.groupCode?.trim() ?? '',
-      groupSection: payload.groupSection?.trim().toUpperCase() ?? '',
-      groupProgramName: payload.groupProgramName?.trim() ?? '',
-      groupModality: payload.groupModality ?? '',
-      groupShift: payload.groupShift ?? '',
-      groupAcademicArea: payload.groupAcademicArea?.trim() ?? '',
-      specialSubjectId: payload.specialSubjectId?.trim().toUpperCase() ?? '',
-      specialSubjectName: this.normalizeName(payload.specialSubjectName ?? ''),
-      specialMoodleId: payload.specialMoodleId?.trim().toLowerCase() ?? '',
-      specialTeacherMoodleUser: payload.specialTeacherMoodleUser?.trim().toLowerCase() ?? '',
-      specialTeacherName: this.normalizeName(payload.specialTeacherName ?? ''),
-      specialStudentEnrollments: payload.specialStudentEnrollments?.trim() ?? '',
-      createdEntityId: '',
-      status: 'PENDIENTE',
-      requestMessage: payload.requestMessage?.trim() ?? '',
-      responseObservations: '',
-      requestedBy: payload.actor.userId,
-      requestedByName: payload.actor.userName,
-      requestedByRole: payload.actor.userRole,
-      requestedAt: timestamp,
-      respondedBy: '',
-      respondedByName: '',
-      respondedByRole: '',
-      respondedAt: '',
-      updatedAt: timestamp,
-    });
-
-    return documentId;
+  async createRequest(payload: CreateSharedRequestPayload): Promise<string> {
+    const {actor,...business}=payload;
+    const result=await this.operations.execute(this.operations.prepare('request.create',{model:'shared',payload:business}));
+    return result.requestId!;
   }
 
-  acceptRequest(
-    requestId: string,
-    destinationAssignmentId: string,
-    responseObservations: string,
-    actor: RequestActorData,
-    createdEntityId = destinationAssignmentId,
-  ): void {
-    this.resolveRequest(requestId, 'ACEPTADA', destinationAssignmentId, responseObservations, actor, createdEntityId);
+  async acceptRequest(requestId:string,_assignmentId:string,reason:string,_actor:RequestActorData,_createdId='',expectedRevision?:number,expectedCycleRevision?:number):Promise<void>{
+    const request=this.requests().find(r=>r.id===requestId);
+    if(!request)throw Error('Actualiza la solicitud antes de confirmar.');
+    if((request.requestType??'COMPARTIR_CLASE')==='COMPARTIR_CLASE')throw Error('Usa Vincular como nueva operación.');
+    await this.operations.execute(this.operations.prepare('request.resolve',{model:'shared',targetId:requestId,expectedRevision:expectedRevision??request.revision??0,expectedCycleRevision,reason}));
   }
-
-  rejectRequest(requestId: string, responseObservations: string, actor: RequestActorData): void {
-    this.resolveRequest(requestId, 'RECHAZADA', '', responseObservations, actor);
+  async rejectRequest(requestId:string,reason:string,_actor:RequestActorData,expectedRevision?:number):Promise<void>{
+    await this.manage(requestId,'REJECT',reason,expectedRevision);
   }
-
-  cancelRequest(requestId: string, actor: RequestActorData): void {
-    this.resolveRequest(requestId, 'CANCELADA', '', 'Solicitud cancelada por la coordinacion solicitante.', actor);
+  async cancelRequest(requestId:string,_actor:RequestActorData,reason:string,expectedRevision?:number):Promise<void>{
+    await this.manage(requestId,'CANCEL',reason,expectedRevision);
+  }
+  private async manage(requestId:string,decision:string,reason:string,expectedRevision?:number):Promise<void>{
+    const request=this.requests().find(r=>r.id===requestId);
+    if(!request)throw Error('Solicitud no disponible.');
+    await this.operations.execute(this.operations.prepare('request.manage',{model:'shared',targetId:requestId,expectedRevision:expectedRevision??request.revision??0,reason,payload:{decision}}));
   }
 
   hasPendingDuplicate(sourceAssignmentId: string, destinationGroup: string): boolean {
     const normalizedGroup = destinationGroup.trim().toUpperCase();
 
-    return this.requests().some((request) => {
+return this.requests().some((request) => {
       return request.status === 'PENDIENTE'
         && request.sourceAssignmentId === sourceAssignmentId
         && request.destinationGroup === normalizedGroup;
     });
   }
 
-  private resolveRequest(
-    requestId: string,
-    status: Exclude<SharedRequestStatus, 'PENDIENTE'>,
-    destinationAssignmentId: string,
-    responseObservations: string,
-    actor: RequestActorData,
-    createdEntityId = '',
-  ): void {
-    const timestamp = new Date().toISOString();
-
-    void this.updateDocument(requestId, {
-      status,
-      destinationAssignmentId,
-      createdEntityId,
-      responseObservations: responseObservations.trim(),
-      respondedBy: actor.userId,
-      respondedByName: actor.userName,
-      respondedByRole: actor.userRole,
-      respondedAt: timestamp,
-      updatedAt: timestamp,
-    });
-  }
-
-  private createRequestId(payload: CreateSharedRequestPayload): string {
-    return [
-      'SOL',
-      payload.requestType ?? 'COMPARTIR_CLASE',
-      payload.cycle,
-      payload.sourceAssignmentId ?? payload.requestedProgram ?? payload.destinationProgram ?? '',
-      payload.destinationGroup ?? payload.groupFullGroup ?? payload.specialSubjectId ?? '',
-      Date.now().toString(36),
-    ]
-      .join('_')
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9._-]+/g, '_');
-  }
-
-  private normalizeName(value: string): string {
-    return value.trim().replace(/\s+/g, ' ').toUpperCase();
-  }
 }

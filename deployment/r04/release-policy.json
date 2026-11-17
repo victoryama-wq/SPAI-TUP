@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "state": "READY",
+  "protectedCatalogs": true,
+  "effectReconciliation": false,
+  "retirementState": "OPEN",
+  "retirementOwner": null,
+  "retirementPhase": null,
+  "r04": {
+    "schemaVersion": 1,
+    "bucket": "spai-6ef68-academic-r04",
+    "assignments": false,
+    "cycles": false,
+    "copyDeletion": false,
+    "verifier": false,
+    "assignmentExpiration": false,
+    "auditRetention": false
+  }
+}

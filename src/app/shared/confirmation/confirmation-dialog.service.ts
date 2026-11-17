@@ -5,7 +5,7 @@ export interface ConfirmationDialogOptions {
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  tone?: 'default' | 'danger';
+  tone?: 'default' | 'danger' | 'warning';
   showCancel?: boolean;
 }
 

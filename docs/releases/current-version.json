@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "kind": "GITHUB_VERSION_SUMMARY_NOT_DEPLOYMENT",
+  "generatedAt": "2026-11-17T21:18:36.879Z",
+  "r04": {
+    "closedAt": "2026-11-17T20:38:19Z",
+    "closedAtLocal": "2026-11-17T15:38:19-05:00",
+    "author": "Lizett Mendez",
+    "recordedBy": "Codex",
+    "scope": "CLOSED_CURRENT_CONTRACTUAL_SCOPE",
+    "publication": {
+      "base": "r04-coordinado-a049ab06780a",
+      "frontend": "r04-csv-responsables-f08f5001b882",
+      "hosting": "sites/spai-6ef68/versions/f53ca519c5c39ce2",
+      "c05CatalogOperation": "c05catalogoperation-00002-suz",
+      "r04Command": "r04command-00003-bek",
+      "auditRetention": "r04auditretention-00002-zah",
+      "rules": "projects/spai-6ef68/rulesets/c53dc7a0-8142-4bbc-a83b-2ab1bd6b817d",
+      "lastPublicationEvidence": "teacher-csv/after-publication.json",
+      "newPublication": false
+    }
+  },
+  "r05": {
+    "version": "r05-preparacion-464d45b7fa11",
+    "codeSha256": "464d45b7fa11864cc7297f29feebfe8c25f525657722790acb79589b6a0f4a7a",
+    "versionScope": "Sorted path TAB SHA256 of the five changed R05 query source files, LF joined; not a Git commit or complete release",
+    "state": "PREPARATION_ONLY_C07_C12_REMAIN_OPEN",
+    "validation": {
+      "syntaxFiles": 5,
+      "queryFenceCases": 35,
+      "result": "PASS",
+      "evidence": "fence-after.json",
+      "boundary": "Actual R05 factories and R04 guard with in-memory transaction double; no Firestore concurrency, index or production performance claim",
+      "angularBuild": "NOT_RUN: no Angular source/configuration changed"
+    }
+  },
+  "limitations": [
+    "R04 acceptance retains its recorded scope, including simulated historical H01",
+    "R05 is preparation only; production build retains R04 file replacements",
+    "No Firebase publication, data operation, worker activation or change to 4225",
+    "Full operational BALANCE, profile migration receipts, database exports, Terraform state and keys remain in local custody"
+  ],
+  "sourceManifestLocalOnly": "verification/rectificacion-20261113/aplicacion-coordinada/manifest.json",
+  "currentPreparationFiles": [
+    {
+      "path": "functions/r05/audit-page.js",
+      "sha256": "66d30ab7583a18a8c34d55593a2c7e0fc7ebdeb6c5f34d05b5c3a997bded6475"
+    },
+    {
+      "path": "functions/r05/catalog-page.js",
+      "sha256": "bd42c0f1495643284827fdd8c3552187ac8f2269b379886478672a0a265dd3f7"
+    },
+    {
+      "path": "functions/r05/group-page.js",
+      "sha256": "190b805aaeca4e702363e1184a2fc62db79c2bc8fa9e1d8ff5044410e9ed7d90"
+    },
+    {
+      "path": "functions/r05/subject-page.js",
+      "sha256": "b6a3eb08cba662b2b5b60b8a60e1c4ee0abb754e7a7ec644a229acb7df02013d"
+    },
+    {
+      "path": "functions/r05/teacher-page.js",
+      "sha256": "40b6037c4d22ee2d91d2927cd5ee4a8869d9d176f82d5b1ac0e98282e170b604"
+    }
+  ]
+}

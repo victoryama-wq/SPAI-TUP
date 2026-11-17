@@ -1,0 +1,517 @@
+@if (!directoryReady()) {
+  <section class="form-note" [attr.aria-busy]="directoryReadState() === 'loading'" [attr.role]="directoryReadState() === 'error' || directoryReadState() === 'denied' ? 'alert' : 'status'">{{ directoryReadMessage() }}</section>
+} @else {
+<section class="subjects-overview">
+  <section class="subjects-header">
+    <div class="header-copy">
+      <span>Administración de asignaturas</span>
+      <h2>Catálogo de asignaturas</h2>
+      <p>Administra IDs unicos de asignatura y conserva nombres repetibles para distintas reticulas o contenidos.</p>
+    </div>
+
+    <div class="header-bottom">
+      @if (canManageSubjects()) {
+        <div class="header-actions">
+          <button class="primary-action" type="button" (click)="openManualModal()">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"></path>
+            </svg>
+            <span>Agregar</span>
+          </button>
+          <label class="secondary-action import-action" title="Importar CSV" aria-label="Importar CSV">
+            <svg class="csv-upload-icon" viewBox="0 0 48 48" aria-hidden="true">
+              <path class="document" d="M7 4h23l10 10v27H7z"></path>
+              <path class="fold" d="M30 4v10h10"></path>
+              <text x="19" y="27" text-anchor="middle">CSV</text>
+              <path class="upload-arrow" d="M34 45V35h-5l9-9 9 9h-5v10z"></path>
+            </svg>
+            <span class="icon-action-label">Importar CSV</span>
+            <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" />
+          </label>
+          <button
+            class="icon-template-action"
+            type="button"
+            aria-label="Descargar plantilla CSV"
+            title="Descargar plantilla CSV"
+            (click)="downloadCsvTemplate()"
+          >
+            <svg class="csv-download-icon" viewBox="0 0 48 48" aria-hidden="true">
+              <path class="document" d="M7 4h23l10 10v27H7z"></path>
+              <path class="fold" d="M30 4v10h10"></path>
+              <text x="19" y="27" text-anchor="middle">CSV</text>
+              <path class="download-arrow" d="M34 23v10h-5l9 9 9-9h-5V23z"></path>
+            </svg>
+            <span class="icon-action-label">Plantilla</span>
+          </button>
+          @if (duplicateSubjectGroups().length) {
+            <button class="secondary-action cleanup-action" type="button" (click)="openDuplicateCleaner()">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 6h18M8 6V4h8v2M9 10v8M15 10v8M5 6l1 16h12l1-16"></path>
+              </svg>
+              <span>Depurar duplicados</span>
+              <strong>{{ duplicateSubjectsToReviewCount() }}</strong>
+            </button>
+          }
+        </div>
+      }
+    </div>
+  </section>
+
+  <div class="summary-grid">
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"></path></svg></span>
+      <div><strong>{{ subjects().length }}</strong><span>Registradas</span></div>
+    </article>
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+      <div><strong>{{ activeSubjectsCount() }}</strong><span>Activas</span></div>
+    </article>
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+      <div><strong>{{ inactiveSubjectsCount() }}</strong><span>Inactivas</span></div>
+    </article>
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12s3-5 9-5 9 5 9 5-3 5-9 5-9-5-9-5Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg></span>
+      <div><strong>{{ visibleSubjects().length }}</strong><span>En vista actual</span></div>
+    </article>
+  </div>
+</section>
+
+@if (subjectsReadError()) {
+  <div class="feedback standalone-feedback has-errors">
+    <strong>No se pudo leer el catalogo de asignaturas.</strong>
+    <span>Firestore rechazo la consulta o las reglas publicadas no permiten la lectura para este usuario.</span>
+  </div>
+}
+
+@if (formMessage && !isManualModalOpen) {
+  <div class="feedback standalone-feedback dismissible-feedback">
+    <div>
+      <strong>{{ formMessage }}</strong>
+    </div>
+    <button type="button" aria-label="Cerrar mensaje" (click)="dismissFormMessage()">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12"></path>
+      </svg>
+    </button>
+  </div>
+}
+
+@if (formErrors.length && !isManualModalOpen) {
+  <div class="feedback standalone-feedback has-errors dismissible-feedback">
+    <div>
+      @for (error of formErrors; track error) {
+        <span>{{ error }}</span>
+      }
+    </div>
+    <button type="button" aria-label="Cerrar mensaje" (click)="dismissFormMessage()">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12"></path>
+      </svg>
+    </button>
+  </div>
+}
+
+@if (csvImportMessage || csvImportErrors.length) {
+  <div class="feedback standalone-feedback dismissible-feedback" [class.has-errors]="csvImportErrors.length">
+    <div>
+      @if (csvImportMessage) {
+        <strong>{{ csvImportMessage }}</strong>
+      }
+      @for (error of csvImportErrors; track error) {
+        <span>{{ error }}</span>
+      }
+    </div>
+    <button type="button" aria-label="Cerrar mensaje de importacion" (click)="dismissCsvFeedback()">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M18 6 6 18M6 6l12 12"></path>
+      </svg>
+    </button>
+  </div>
+}
+
+@if (previewRows.length) {
+  <section class="preview-panel" aria-label="Vista previa de asignaturas">
+    <div class="panel-title">
+      <div>
+        <span>Resumen antes de importar</span>
+        <h3>Vista previa CSV</h3>
+      </div>
+      <div class="preview-actions">
+        <strong>{{ validPreviewCount }} validos</strong>
+        <strong class="duplicate-count">{{ duplicatePreviewCount }} nombres repetidos</strong>
+        <strong class="error-count">{{ errorPreviewCount }} con error</strong>
+        <button class="secondary-action" type="button" (click)="cancelPreview()">Cancelar</button>
+        <button class="primary-action" type="button" [disabled]="validPreviewCount === 0" (click)="savePreview()">
+          Importar validos
+        </button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Fila</th>
+            <th>ID de asignatura</th>
+            <th>Nombre de asignatura</th>
+            <th>Estatus</th>
+            <th>Observaciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of previewRows; track row.rowNumber) {
+            <tr [class.observed-row]="row.observations.length || row.warnings.length">
+              <td>{{ row.rowNumber }}</td>
+              <td><strong class="subject-id">{{ row.subjectId || 'Sin ID' }}</strong></td>
+              <td>{{ row.name || '-' }}</td>
+              <td>{{ row.payload?.status || row.activeText || 'Activo' }}</td>
+              <td>
+                @if (row.observations.length) {
+                  <div class="observations">
+                    @for (observation of row.observations; track observation) {
+                      <span>{{ observation }}</span>
+                    }
+                  </div>
+                } @else if (row.warnings.length) {
+                  <div class="observations warning-observations">
+                    @for (warning of row.warnings; track warning) {
+                      <span>{{ warning }}</span>
+                    }
+                  </div>
+                } @else {
+                  <span class="valid-label">Lista para guardar</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+<section class="table-panel" aria-label="Tabla de asignaturas">
+  <div class="panel-title">
+    <div>
+      <span>Control operativo</span>
+      <h3>{{ canManageSubjects() ? 'Catalogo de asignaturas' : 'Asignaturas activas' }}</h3>
+    </div>
+
+    <div class="subject-filter-controls">
+      <div class="table-tools">
+        <div class="search-field table-search">
+          <input
+            type="search"
+            [value]="searchInput()"
+            (input)="updateSearch($event)"
+            placeholder="ID o nombre"
+          />
+          @if (appliedSearchTerm()) {
+            <button class="clear-action" type="button" (click)="clearSearch()">Limpiar</button>
+          }
+        </div>
+      </div>
+
+      @if (canManageSubjects()) {
+        <div class="filters">
+          <label>
+            <span>Estatus</span>
+            <select [value]="statusFilter()" (change)="selectStatus($event)">
+              <option value="TODOS">Todos</option>
+              <option value="Activo">Activo</option>
+              <option value="Inactivo">Inactivo</option>
+            </select>
+          </label>
+        </div>
+      }
+    </div>
+
+    @if (activeCycle(); as cycle) {
+      <aside class="directory-cycle-status" aria-label="Estado del ciclo activo">
+        <div class="directory-cycle-main">
+          <span class="directory-cycle-kicker">Ciclo activo</span>
+          <strong class="directory-cycle-code">{{ cycle.code }}</strong>
+        </div>
+        <span class="directory-cycle-divider" aria-hidden="true"></span>
+        <div class="directory-cycle-date">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18"></path></svg>
+          <span>Cierre de captura</span>
+          <strong>{{ formatCycleDate(cycle.tentativeCaptureCloseAt) }}</strong>
+        </div>
+      </aside>
+    }
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID de asignatura</th>
+          <th>Nombre de asignatura</th>
+          <th>Estatus</th>
+          <th>Creado por</th>
+          <th>Fecha de creacion</th>
+          @if (canManageSubjects()) {
+            <th>Acciones</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (subject of paginatedSubjects(); track subject.id) {
+          <tr>
+            <td><strong class="subject-id">{{ subject.subjectId }}</strong></td>
+            <td>
+              <div class="subject-name-cell">
+                <span>{{ subject.name }}</span>
+                @if (hasDuplicateSubjectName(subject)) {
+                  <small
+                    class="duplicate-name-badge"
+                    [title]="'Tambien aparece con ID: ' + duplicateSubjectIds(subject).join(', ')"
+                  >
+                    Nombre repetido
+                    <span>{{ duplicateSubjectIds(subject).join(', ') }}</span>
+                  </small>
+                }
+              </div>
+            </td>
+            <td>
+              <span class="status-badge" [ngClass]="statusClass(subject.status)">
+                {{ subject.status }}
+              </span>
+            </td>
+            <td>
+              <div class="stacked-cell">
+                <strong>{{ subjectRegisteredByLabel(subject) }}</strong>
+                <small>{{ subject.createdByRole }}</small>
+              </div>
+            </td>
+            <td>{{ subject.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+            @if (canManageSubjects()) {
+              <td>
+                <div class="row-actions">
+                  <button type="button" class="icon-row-action" aria-label="Editar asignatura" title="Editar" (click)="editSubject(subject)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+                    </svg>
+                  </button>
+                  @if (isActiveSubject(subject)) {
+                    <button type="button" class="icon-row-action warning-action" aria-label="Inactivar asignatura" title="Inactivar" (click)="updateSubjectStatus(subject, 'Inactivo')">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M18.4 5.6 5.6 18.4M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z"></path>
+                      </svg>
+                    </button>
+                  } @else {
+                    <button type="button" class="icon-row-action success-action" aria-label="Activar asignatura" title="Activar" (click)="updateSubjectStatus(subject, 'Activo')">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 6 9 17l-5-5"></path>
+                      </svg>
+                    </button>
+                  }
+                  <button type="button" class="icon-row-action danger-action" aria-label="Eliminar asignatura" title="Eliminar" (click)="deleteSubject(subject)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 6h18M8 6V4h8v2M9 10v8M15 10v8M5 6l1 16h12l1-16"></path>
+                    </svg>
+                  </button>
+                </div>
+              </td>
+            }
+          </tr>
+        } @empty {
+          <tr>
+            <td [attr.colspan]="canManageSubjects() ? 6 : 5">
+              <div class="empty-state">
+                @if (subjectsReadError()) {
+                  <strong>Catalogo no disponible</strong>
+                  <span>Firestore rechazo la lectura para este usuario. Revisa reglas publicadas.</span>
+                } @else if (subjects().length) {
+                  <strong>Sin asignaturas visibles</strong>
+                  <span>Se leyeron {{ subjects().length }} asignaturas, pero ninguna coincide con la busqueda o con estado activo.</span>
+                } @else if (canManageSubjects()) {
+                  <strong>Sin asignaturas registradas</strong>
+                  <span>Agrega una asignatura manualmente o importa un CSV desde Sistemas.</span>
+                } @else {
+                  <strong>Sin asignaturas activas</strong>
+                  <span>No se recibieron asignaturas activas del catalogo global.</span>
+                }
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (visibleSubjects().length) {
+    <div class="pagination-bar" aria-label="Paginacion de asignaturas">
+      <span>
+        Mostrando {{ paginationStart() }}-{{ paginationEnd() }} de {{ visibleSubjects().length }} asignaturas
+      </span>
+
+      <div class="pagination-controls">
+        <label>
+          <span>Por pagina</span>
+          <select [value]="pageSize" (change)="selectPageSize($event)">
+            @for (option of pageSizeOptions; track option) {
+              <option [value]="option">{{ option }}</option>
+            }
+          </select>
+        </label>
+
+        <button type="button" [disabled]="currentSafePage() === 1" (click)="goToPreviousPage()">
+          Anterior
+        </button>
+        <strong>{{ currentSafePage() }} / {{ totalSubjectPages() }}</strong>
+        <button type="button" [disabled]="currentSafePage() === totalSubjectPages()" (click)="goToNextPage()">
+          Siguiente
+        </button>
+      </div>
+    </div>
+  }
+</section>
+
+@if (isDuplicateCleanerOpen) {
+  <div class="modal-backdrop" role="presentation" (click)="closeDuplicateCleaner()">
+    <section
+      class="modal-panel duplicate-cleaner-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="duplicate-cleaner-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-header">
+        <div>
+          <span>Depuracion de catalogo</span>
+          <h3 id="duplicate-cleaner-title">Asignaturas con nombre repetido</h3>
+        </div>
+        <button class="close-action" type="button" aria-label="Cerrar" title="Cerrar" (click)="closeDuplicateCleaner()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="duplicate-cleaner-summary">
+        <strong>{{ duplicateSubjectGroups().length }} nombres repetidos</strong>
+        <span>{{ duplicateSubjectsToReviewCount() }} registros candidatos para depurar.</span>
+      </div>
+
+      <div class="duplicate-group-list">
+        @for (group of duplicateSubjectGroups(); track group.normalizedName) {
+          <article class="duplicate-group">
+            <div class="duplicate-group-header">
+              <div>
+                <strong>{{ group.name }}</strong>
+                <span>{{ group.subjects.length }} registros con el mismo nombre</span>
+              </div>
+              <div class="duplicate-group-actions">
+                <button type="button" (click)="selectDuplicateGroupForCleanup(group)">Marcar sugeridos</button>
+                <button type="button" (click)="clearDuplicateGroupSelection(group)">Limpiar</button>
+              </div>
+            </div>
+
+            <div class="duplicate-subject-list">
+              @for (subject of group.subjects; track subject.id; let first = $first) {
+                <label class="duplicate-subject-row" [class.keep-suggested]="first">
+                  <input
+                    type="checkbox"
+                    [checked]="isDuplicateSubjectSelected(subject)"
+                    [disabled]="first"
+                    (change)="toggleDuplicateSubject(subject, $event)"
+                  />
+                  <span class="duplicate-subject-id">{{ subject.subjectId }}</span>
+                  <span>{{ subject.status }}</span>
+                  <small>{{ first ? 'Conservar sugerido' : 'Marcar para eliminar' }}</small>
+                </label>
+              }
+            </div>
+          </article>
+        }
+      </div>
+
+      <div class="modal-actions">
+        <button class="secondary-action" type="button" (click)="closeDuplicateCleaner()">Cancelar</button>
+        <button
+          class="primary-action danger-primary-action"
+          type="button"
+          [disabled]="selectedDuplicateCount() === 0"
+          (click)="deleteSelectedDuplicateSubjects()"
+        >
+          Eliminar {{ selectedDuplicateCount() }} seleccionadas
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (isManualModalOpen) {
+  <div class="modal-backdrop" role="presentation" (click)="closeManualModal()">
+    <section
+      class="modal-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="manual-subject-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="modal-header">
+        <div>
+          <span>{{ modalEyebrow }}</span>
+          <h3 id="manual-subject-title">{{ modalTitle }}</h3>
+        </div>
+        <button class="close-action" type="button" aria-label="Cerrar" title="Cerrar" (click)="closeManualModal()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="subject-form">
+        <label>
+          <span>ID de asignatura *</span>
+          <input
+            type="text"
+            [ngModel]="manualForm.subjectId || suggestedSubjectId()"
+            (ngModelChange)="manualForm.subjectId = $event"
+            [placeholder]="suggestedSubjectId() || 'ID interno SPAI'"
+          />
+          @if (!editingSubjectId && suggestedSubjectId()) {
+            <small>ID sugerido por SPAI: {{ suggestedSubjectId() }}</small>
+          } @else if (editingSubjectId) {
+            <small>Si corriges el ID, SPAI reemplazara el registro anterior por el nuevo.</small>
+          }
+        </label>
+        <label>
+          <span>Nombre de asignatura *</span>
+          <input
+            type="text"
+            [ngModel]="manualForm.name"
+            (ngModelChange)="manualForm.name = normalizeSubjectName($event)"
+            placeholder="DERECHO TRIBUTARIO SUSTANTIVO"
+          />
+        </label>
+        <label>
+          <span>Estatus</span>
+          <select [(ngModel)]="manualForm.status">
+            <option value="Activo">Activo</option>
+            <option value="Inactivo">Inactivo</option>
+          </select>
+        </label>
+      </div>
+
+      @if (formErrors.length) {
+        <div class="feedback has-errors">
+          @for (error of formErrors; track error) {
+            <span>{{ error }}</span>
+          }
+        </div>
+      }
+
+      <div class="modal-actions">
+        <button class="secondary-action" type="button" (click)="closeManualModal()">Cancelar</button>
+        <button class="primary-action" type="button" (click)="saveManualSubject()">{{ submitLabel }}</button>
+      </div>
+    </section>
+  </div>
+}
+
+}

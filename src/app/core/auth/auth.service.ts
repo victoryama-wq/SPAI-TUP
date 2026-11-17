@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 import { FIREBASE_AUTH } from '../firebase/firebase.tokens';
 import { environment } from '../../../environments/environment';
+import { retirementOperatorLocal } from '../data/retirement-operator-local';
 
 const INSTITUTIONAL_DOMAIN = '@tecplayacar.edu.mx';
 
@@ -66,7 +67,10 @@ export class AuthService {
   }
 
   async signInWithLocalAccount(email: string): Promise<void> {
-    if (environment.mode !== 'local' || this.auth.app.options.projectId !== 'demo-spai-tup' || !this.auth.emulatorConfig) {
+    const l03 = retirementOperatorLocal() && window.location.hostname === '127.0.0.1' &&
+      ['4217', '4225'].includes(window.location.port) && this.auth.app.options.projectId === 'demo-spai-r04-c05-plan-source' &&
+      this.auth.emulatorConfig?.host === '127.0.0.1' && this.auth.emulatorConfig.port === 25099;
+    if (environment.mode !== 'local' || (this.auth.app.options.projectId !== 'demo-spai-tup' && !l03) || !this.auth.emulatorConfig) {
       throw new Error('El acceso DEMO solo esta disponible con Authentication Emulator.');
     }
     this.redirectErrorSignal.set('');

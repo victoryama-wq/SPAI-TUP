@@ -15,7 +15,7 @@
       </button>
 
       <div class="confirmation-copy">
-        <span>{{ item.tone === 'danger' ? 'Accion delicada' : 'Confirmacion' }}</span>
+        <span>{{ item.tone === 'danger' ? 'Accion delicada' : item.tone === 'warning' ? 'Advertencia' : 'Confirmacion' }}</span>
         <h3 id="confirmation-title">{{ item.title }}</h3>
         <p>{{ item.message }}</p>
       </div>

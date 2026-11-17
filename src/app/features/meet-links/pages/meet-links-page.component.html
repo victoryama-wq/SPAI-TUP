@@ -244,8 +244,8 @@
           <tr>
             <td colspan="9">
               <div class="empty-state">
-                <strong>{{ emptyTitle() }}</strong>
-                <span>{{ emptyDescription() }}</span>
+                <strong>{{ meetDataReady() ? emptyTitle() : 'Consulta de datos sin confirmar' }}</strong>
+                <span>{{ meetDataReady() ? emptyDescription() : meetDataMessage() }}</span>
               </div>
             </td>
           </tr>

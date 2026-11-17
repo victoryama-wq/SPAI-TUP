@@ -1,3 +1,5 @@
+@if(requestsView()==='GENERAL'){
+<spai-r03-operation-notice queryKey="solicitudes_compartidas" [refreshQuery]="refreshR03Query" />
 <section class="system-requests-panel main-system-requests" aria-labelledby="system-requests-title">
   <section class="system-control-panel">
         <div class="panel-title system-hero">
@@ -24,7 +26,7 @@
           </div>
         </div>
 
-        <div class="system-inline-filters">
+        <div class="system-inline-filters" [class.has-deletion-switch]="canSeeDeletionRequests()">
           <label>
             <span>Buscar</span>
             <input
@@ -44,7 +46,12 @@
               }
             </select>
           </label>
-
+          @if(canSeeDeletionRequests()){
+            <button class="deletion-view-switch" type="button" (click)="switchRequestsView('BAJAS')" [disabled]="responseBusy||operations.submitting()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v6M14 10v6"/></svg>
+              Seguimiento de bajas
+            </button>
+          }
         </div>
 
         <aside class="system-embedded-tracking" aria-label="Seguimiento de solicitudes">
@@ -54,15 +61,15 @@
             <p>{{ nextSystemAction() }}</p>
             <div class="request-tracking-counts" aria-label="Resumen de solicitudes">
               <div>
-                <strong>{{ systemRequestsReady() ? pendingSystemRequestsCount() : '—' }}</strong>
+                <strong>{{ inboxReady() ? pendingSystemRequestsCount() : '—' }}</strong>
                 <span>Pendientes</span>
               </div>
               <div>
-                <strong>{{ systemRequestsReady() ? inProgressSystemRequestsCount() : '—' }}</strong>
+                <strong>{{ inboxReady() ? inProgressSystemRequestsCount() : '—' }}</strong>
                 <span>En proceso</span>
               </div>
               <div>
-                <strong>{{ systemRequestsReady() ? closedSystemRequestsCount() : '—' }}</strong>
+                <strong>{{ inboxReady() ? closedSystemRequestsCount() : '—' }}</strong>
                 <span>Cerradas</span>
               </div>
             </div>
@@ -70,9 +77,9 @@
         </aside>
       </section>
 
-  @if (!systemRequestsReady()) {
-    <div class="feedback" role="status" data-testid="requests-read-state">{{ systemReadMessage() }}
-      @if (systemReadState() === 'error' || systemReadState() === 'denied') { <button type="button" (click)="retrySystemRequests()">Reintentar consulta</button> }
+  @if (!inboxReady()) {
+    <div class="feedback" role="status" data-testid="requests-read-state">{{ inboxReadMessage() }}
+      <button type="button" (click)="retrySystemRequests()">Reintentar consulta</button>
     </div>
   } @else if (!canSeeAllRequests()) { <p class="feedback">Consulta limitada a tus solicitudes propias. Consultar no permite atender solicitudes de otras personas.</p> }
   <div class="request-status-tabs" aria-label="Estados de solicitudes">
@@ -103,6 +110,7 @@
   }
 
     <section class="system-request-list" aria-label="Lista de solicitudes a Sistemas">
+      @if(focusedFollowUp()){<p>Consulta del seguimiento seleccionado. <button type="button" class="secondary-action" (click)="clearFollowUp()">Ver todas las solicitudes</button></p>}
       @for (request of visibleSystemRequests(); track request.id) {
         <article class="system-request-card">
           <div class="system-request-main">
@@ -111,6 +119,8 @@
             </span>
             <strong>{{ systemRequestTypeLabel(request.type) }}</strong>
             <p>{{ request.detail }}</p>
+            @if(request.idCorrection;as change){<small>{{request.followUpKind==='REVISION'?'Revisión de ID':'Ajuste de ID en Moodle'}} · v{{change.version}} · Motivo: {{change.reason}}</small>}
+            @if(request.idAttention && !request.idAttention.appliedToCurrentWarning){<p>Atendida como antecedente. No se retiró la advertencia de un cambio posterior.</p>}
           </div>
 
           <div class="system-request-meta">
@@ -155,7 +165,7 @@
             <button
               type="button"
               class="icon-row-action warning-action"
-              [disabled]="!canRespondSystemRequest(request)"
+              [disabled]="!canRespondSystemRequest(request) || request.type==='SEGUIMIENTO_ID_MOODLE'"
               aria-label="Rechazar solicitud"
               title="Rechazar"
               (click)="openSystemResponseModal(request, 'RECHAZADA')"
@@ -164,12 +174,12 @@
                 <path d="M18 6 6 18M6 6l12 12"></path>
               </svg>
             </button>
-            @if (canDeleteSystemRequest()) {
+            @if (canRespondSystemRequest(request) && request.type!=='SEGUIMIENTO_ID_MOODLE') {
               <button
                 class="delete-request-action icon-row-action"
                 type="button"
-                aria-label="Eliminar solicitud"
-                title="Eliminar solicitud"
+                aria-label="Cancelar solicitud"
+                title="Cancelar solicitud"
                 (click)="deleteSystemRequest(request)"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -180,10 +190,35 @@
           </div>
         </article>
       } @empty {
+        @if(!visibleOperationalRequests().length){
         <div class="empty-state compact-empty">
-          <strong>{{ systemRequestsReady() ? 'Sin solicitudes autorizadas que coincidan con esta vista' : systemReadMessage() }}</strong>
-          @if (systemRequestsReady()) { <span>Consulta confirmada por servidor dentro de tu acceso vigente.</span> }
+          <strong>{{ inboxReady() ? 'Sin solicitudes autorizadas que coincidan con esta vista' : inboxReadMessage() }}</strong>
+          @if (inboxReady()) { <span>Consulta confirmada por servidor dentro de tu acceso vigente.</span> }
         </div>
+        }
+      }
+      @for(request of visibleOperationalRequests();track request.id){
+        <article class="system-request-card">
+          <div class="system-request-main">
+            <span class="status-badge" [ngClass]="systemRequestStatusClass(request.status==='ACEPTADA'?'ATENDIDA':request.status)">{{request.status==='ACEPTADA'?'Atendida':statusLabel(request.status)}}</span>
+            <strong>{{requestTypeLabel(requestTypeFor(request))}}</strong>
+            <p>{{request.reason || request.requestMessage}}</p>
+            @if(request.destinationGroup){<small>Grupo: {{request.destinationGroup}}</small>}
+          </div>
+          <div class="system-request-meta">
+            <span>Ciclo: <strong>{{request.cycle}}</strong></span>
+            <span>Solicita: <strong>{{request.requestedByName}}</strong></span>
+            <span>Fecha: <strong>{{request.requestedAt | date:'short'}}</strong></span>
+          </div>
+          @if(request.responseObservations){<div class="system-response-note"><span>Respuesta de Sistemas</span><p>{{request.responseObservations}}</p></div>}
+          <div class="row-actions system-request-actions">
+            @if(canRespondRequest(request)){
+              <button type="button" class="icon-row-action success-action" aria-label="Aplicar efecto" title="Atender solicitud" (click)="openResponseModal(request,'ACEPTADA')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button>
+              <button type="button" class="icon-row-action warning-action" aria-label="Rechazar" title="Rechazar solicitud" (click)="openResponseModal(request,'RECHAZADA')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"></path></svg></button>
+            }
+            @if(canCancelRequest(request)){<button type="button" class="delete-request-action icon-row-action" aria-label="Cancelar con motivo" title="Cancelar con motivo" (click)="cancelRequest(request)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"></path></svg></button>}
+          </div>
+        </article>
       }
     </section>
     </div>
@@ -191,58 +226,83 @@
   </div>
 </section>
 
-@if (isSystemResponseModalOpen) {
-  <div class="modal-backdrop" role="presentation" (click)="closeSystemResponseModal()">
-    <section
-      class="modal-panel compact-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="system-response-title"
-      (click)="$event.stopPropagation()"
-    >
-      <div class="modal-header">
-        <div>
-          <span>Respuesta de Sistemas</span>
-          <h3 id="system-response-title">{{ systemRequestStatusLabel(systemResponseAction) }}</h3>
-        </div>
-        <button class="close-action" type="button" aria-label="Cerrar" title="Cerrar" (click)="closeSystemResponseModal()">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 6 6 18M6 6l12 12"></path>
-          </svg>
-        </button>
-      </div>
-
-      @if (selectedSystemRequest(); as request) {
-        <div class="response-summary">
-          <span>{{ systemRequestTypeLabel(request.type) }} - {{ request.cycle }}</span>
-          <strong>{{ request.requestedByName }}</strong>
-          <p>{{ request.detail }}</p>
+@if (selectedIdFollowUp(); as target) {
+  <spai-moodle-id-follow-up-dialog [target]="target" (finished)="finishIdFollowUp($event)" />
+} @else if (isSystemResponseModalOpen) {
+    <div class="modal-backdrop" role="presentation" (click)="closeSystemResponseModal()">
+      <section
+        class="modal-panel compact-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="system-response-title"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="modal-header">
+          <div>
+            <span>Respuesta de Sistemas</span>
+            <h3 id="system-response-title">{{ systemRequestStatusLabel(systemResponseAction) }}</h3>
+          </div>
+          <button class="close-action" type="button" aria-label="Cerrar" title="Cerrar" (click)="closeSystemResponseModal()">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+          </button>
         </div>
 
-        <label class="response-field">
-          <span>Observaciones {{ systemResponseAction === 'RECHAZADA' ? '*' : '' }}</span>
-          <textarea
-            rows="5"
-            [(ngModel)]="systemResponseObservations"
-            placeholder="Respuesta o nota interna para dar seguimiento"
-          ></textarea>
-        </label>
-      }
+        @if (selectedSystemRequest(); as request) {
+          <div class="response-summary">
+            <span>{{ systemRequestTypeLabel(request.type) }} - {{ request.cycle }}</span>
+            <strong>{{ request.requestedByName }}</strong>
+            <p>{{ request.detail }}</p>
+          </div>
 
-      @if (responseErrors.length) {
-        <div class="feedback has-errors">
-          @for (error of responseErrors; track error) {
-            <span>{{ error }}</span>
+          @if (request.type==='DOCENTE_NUEVO' && systemResponseAction==='ATENDIDA') {
+            <label>Docente relacionado explícitamente
+              <select [ngModel]="selectedResolutionTeacher" (ngModelChange)="selectResolutionTeacher($event)" [disabled]="!!request.teacherId">
+                <option value="">Selecciona el registro verificado</option>
+                @for (teacher of teachers(); track teacher.id) {<option [value]="teacher.id">{{ teacher.fullName }} · {{ teacher.moodleUser }}</option>}
+              </select>
+            </label>
+            <p>Se registra esta referencia con la gestión. No se cambia ni migra su identidad.</p>
           }
-        </div>
-      }
+          <label class="response-field">
+            <span>Observaciones {{ systemResponseAction === 'RECHAZADA' ? '*' : '' }}</span>
+            <textarea
+              rows="5"
+              [(ngModel)]="systemResponseObservations"
+              placeholder="Respuesta o nota interna para dar seguimiento"
+            ></textarea>
+          </label>
+        }
 
-      <div class="modal-actions">
-        <button class="secondary-action" type="button" (click)="closeSystemResponseModal()">Cancelar</button>
-        <button class="primary-action" type="button" (click)="saveSystemResponse()">
-          Guardar respuesta
-        </button>
-      </div>
-    </section>
-  </div>
+        @if (responseErrors.length) {
+          <div class="feedback has-errors">
+            @for (error of responseErrors; track error) {
+              <span>{{ error }}</span>
+            }
+          </div>
+        }
+
+        <div class="modal-actions">
+          <button class="secondary-action" type="button" (click)="closeSystemResponseModal()">Cancelar</button>
+          <button class="primary-action" type="button" [disabled]="responseBusy || !!operations.unknown()" (click)="saveSystemResponse()">
+            Guardar respuesta
+          </button>
+        </div>
+      </section>
+    </div>
+}
+@if (isResponseModalOpen) {
+  <div class="modal-backdrop" (keydown.escape)="closeResponseModal()"><section class="modal-panel compact-modal" role="dialog" aria-modal="true" aria-labelledby="r03-shared-title">
+    <div class="modal-header"><h3 id="r03-shared-title">{{ responseAction==='CANCELADA'?'Cancelar con motivo':responseAction==='RECHAZADA'?'Rechazar':'Confirmar operación nueva' }}</h3>
+      <button class="close-action" type="button" (click)="closeResponseModal()" [disabled]="responseBusy" aria-label="Cerrar">×</button></div>
+    <p>La historia se conserva. El servidor comprobará nuevamente tus permisos, el ciclo y la versión al confirmar.</p>
+    <label class="response-field"><span>Motivo obligatorio</span><textarea [(ngModel)]="responseObservations" rows="4"></textarea></label>
+    @for (error of responseErrors; track error) { <p class="feedback has-errors">{{ error }}</p> }
+    <div class="modal-actions"><button class="secondary-action" type="button" (click)="closeResponseModal()" [disabled]="responseBusy">Cancelar</button>
+    <button class="primary-action" type="button" [disabled]="responseBusy || !!operations.unknown()" (click)="saveResponse()">Confirmar</button></div>
+  </section></div>
+}
+} @else {
+  <spai-r04-deletion-panel [showGeneralSwitch]="true" (generalRequested)="switchRequestsView('GENERAL')" />
 }

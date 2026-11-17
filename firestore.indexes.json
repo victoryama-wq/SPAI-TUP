@@ -1,5 +1,55 @@
 {
   "indexes": [
+    {"collectionGroup":"moodle_plantillas","queryScope":"COLLECTION","fields":[{"fieldPath":"programCode","order":"ASCENDING"},{"fieldPath":"templateCourse","order":"ASCENDING"}]},
+    {"collectionGroup":"moodle_plantillas","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"templateCourse","order":"ASCENDING"}]},
+    {"collectionGroup":"moodle_plantillas","queryScope":"COLLECTION","fields":[{"fieldPath":"programCode","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"templateCourse","order":"ASCENDING"}]},
+    {"collectionGroup":"filas","queryScope":"COLLECTION","fields":[{"fieldPath":"programCode","order":"ASCENDING"},{"fieldPath":"templateCourse","order":"ASCENDING"}]},
+    {"collectionGroup":"filas","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"templateCourse","order":"ASCENDING"}]},
+    {"collectionGroup":"filas","queryScope":"COLLECTION","fields":[{"fieldPath":"programCode","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"templateCourse","order":"ASCENDING"}]},
+    {"collectionGroup":"nomenclaturas_programas","queryScope":"COLLECTION","fields":[{"fieldPath":"programCode","order":"ASCENDING"},{"fieldPath":"abbreviation","order":"ASCENDING"}]},
+    {"collectionGroup":"nomenclaturas_programas","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"abbreviation","order":"ASCENDING"}]},
+    {"collectionGroup":"nomenclaturas_programas","queryScope":"COLLECTION","fields":[{"fieldPath":"programCode","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"abbreviation","order":"ASCENDING"}]},
+    {"collectionGroup":"moodle_categorias","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"programCode","order":"ASCENDING"}]},
+    {"collectionGroup":"asignaturas","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"updatedAt","order":"DESCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"programAbbreviation","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"cycleCode","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"programAbbreviation","order":"ASCENDING"},{"fieldPath":"cycleCode","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"programAbbreviation","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"cycleCode","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {"collectionGroup":"grupos","queryScope":"COLLECTION","fields":[{"fieldPath":"programAbbreviation","order":"ASCENDING"},{"fieldPath":"cycleCode","order":"ASCENDING"},{"fieldPath":"status","order":"ASCENDING"},{"fieldPath":"fullGroup","order":"ASCENDING"}]},
+    {
+      "collectionGroup": "bitacora",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "module", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bitacora", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "action", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
+    {
+      "collectionGroup": "bitacora", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "cycle", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
+    {
+      "collectionGroup": "bitacora", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "module", "order": "ASCENDING" }, { "fieldPath": "action", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
+    {
+      "collectionGroup": "bitacora", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "module", "order": "ASCENDING" }, { "fieldPath": "cycle", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
+    {
+      "collectionGroup": "bitacora", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "action", "order": "ASCENDING" }, { "fieldPath": "cycle", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
+    {
+      "collectionGroup": "bitacora", "queryScope": "COLLECTION",
+      "fields": [{ "fieldPath": "module", "order": "ASCENDING" }, { "fieldPath": "action", "order": "ASCENDING" }, { "fieldPath": "cycle", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "DESCENDING" }]
+    },
     {
       "collectionGroup": "asignaciones",
       "queryScope": "COLLECTION",

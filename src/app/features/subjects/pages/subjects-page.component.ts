@@ -1,9 +1,12 @@
+import { parseCsvDocument, validateCsvStructure } from '../../../core/utils/csv';
 import { hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AuditLogRepository } from '../../../core/data/audit-log.repository';
+import { c05Candidate } from '../../../core/data/c05-catalog.service';
+import { R05SubjectBatchService, SubjectBatch } from '../../../core/data/r05-subject-batch.service';
 import { ConfirmationDialogService } from '../../../shared/confirmation/confirmation-dialog.service';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
 import {
@@ -22,6 +25,7 @@ interface SubjectPreviewRow {
   observations: string[];
   warnings: string[];
   duplicate: boolean;
+  expectedUpdatedAt: string | null;
 }
 
 interface DuplicateSubjectGroup {
@@ -48,6 +52,7 @@ export class SubjectsPageComponent {
   private readonly confirmationDialogService = inject(ConfirmationDialogService);
   private readonly userSessionService = inject(UserSessionService);
   private readonly cyclesRepository = inject(CyclesRepository);
+  readonly subjectBatches = inject(R05SubjectBatchService);
 
   readonly directoryReady = this.subjectsRepository.ready;
   readonly directoryReadMessage = this.subjectsRepository.readMessage;
@@ -289,6 +294,10 @@ export class SubjectsPageComponent {
     const normalizedSubjectName = this.normalizeSubjectName(this.manualForm.name);
     const action = this.editingSubjectId ? 'ASIGNATURA_EDITADA' : 'ASIGNATURA_CREADA';
     const previousSubjectId = this.editingSubjectId;
+    if(c05Candidate()&&previousSubjectId&&previousSubjectId!==normalizedSubjectId){
+      this.formErrors=['El cambio de clave requiere una operación atómica separada; no se guardó ningún cambio.'];
+      return;
+    }
 
     try {
       await this.subjectsRepository.upsertSubject({
@@ -372,8 +381,8 @@ export class SubjectsPageComponent {
     const actor = this.actorData();
 
     try {
-      await this.subjectsRepository.deleteSubject(subject.id);
-      await this.auditLogRepository.register({
+      await this.subjectsRepository.deleteSubject(subject.id,subject);
+      if(!c05Candidate())await this.auditLogRepository.register({
         module: 'Asignaturas',
         action: 'ASIGNATURA_ELIMINADA',
         description: `Se elimino la asignatura ${subject.subjectId} - ${subject.name}.`,
@@ -447,13 +456,13 @@ export class SubjectsPageComponent {
     const actor = this.actorData();
 
     try {
-      await Promise.all(subjectsToDelete.map((subject) => this.subjectsRepository.deleteSubject(subject.id)));
+      await this.subjectsRepository.deleteSubjects(subjectsToDelete.map((subject) => subject.id),subjectsToDelete);
       this.closeDuplicateCleaner();
       this.formMessage = `${subjectsToDelete.length} asignaturas duplicadas eliminadas correctamente.`;
       this.formErrors = [];
 
       try {
-        await this.auditLogRepository.register({
+        if(!c05Candidate())await this.auditLogRepository.register({
           module: 'Asignaturas',
           action: 'ASIGNATURAS_DUPLICADAS_DEPURADAS',
           description: `Se eliminaron ${subjectsToDelete.length} asignaturas con nombre duplicado.`,
@@ -476,6 +485,7 @@ export class SubjectsPageComponent {
   }
 
   importCsv(event: Event): void {
+    if (this.csvSaving) return;
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
 
@@ -490,13 +500,16 @@ export class SubjectsPageComponent {
     const reader = new FileReader();
 
     reader.onload = () => {
-      const rows = this.parseCsvRows(String(reader.result ?? ''));
-      this.previewRows = this.createPreviewRows(rows);
-
-      if (!this.previewRows.length && !this.csvImportErrors.length) {
-        this.csvImportErrors = ['El CSV no contiene filas para previsualizar.'];
+      try {
+        const rows = this.parseCsvRows(String(reader.result ?? ''));
+        this.previewRows = this.createPreviewRows(rows);
+        if (!this.previewRows.length && !this.csvImportErrors.length) {
+          this.csvImportErrors = ['El CSV no contiene filas para previsualizar.'];
+        }
+      } catch (error) {
+        this.previewRows = [];
+        this.csvImportErrors = [error instanceof Error ? error.message : 'El CSV no tiene formato válido.'];
       }
-
       input.value = '';
     };
 
@@ -508,38 +521,52 @@ export class SubjectsPageComponent {
     reader.readAsText(file, 'utf-8');
   }
 
+  csvSaving = false;
   async savePreview(): Promise<void> {
-    const validSubjects = this.previewRows
+    if (this.csvSaving) return;
+    this.csvSaving = true;
+    try { await this.savePreviewOnce(); } finally { this.csvSaving = false; }
+  }
+  private async savePreviewOnce(): Promise<void> {
+    if (this.previewRows.some(row => row.payload === null || row.observations.length > 0)) {
+      this.csvImportErrors = ['Corrige las filas observadas antes de guardar el CSV. No se realizó ninguna escritura.'];
+      return;
+    }
+    const validRows = this.previewRows
       .filter((row): row is SubjectPreviewRow & { payload: UpsertSubjectPayload } => {
         return row.payload !== null && row.observations.length === 0;
-      })
-      .map((row) => row.payload);
+      });
 
-    if (!validSubjects.length) {
+    if (!validRows.length) {
       this.csvImportErrors = ['No hay registros validos para guardar.'];
       return;
     }
 
     this.csvImportErrors = [];
+    try {
+      const batch = await this.subjectBatches.begin(validRows.map(row => ({rowNumber: row.rowNumber,
+        subjectId: row.payload.subjectId, name: row.payload.name, status: row.payload.status, expectedUpdatedAt: row.expectedUpdatedAt})));
+      this.previewRows = [];
+      this.showSubjectBatchResult(await this.subjectBatches.run(batch.batchId));
+    } catch (error) {
+      this.csvImportErrors = [`No se confirmó el lote. Consulta los lotes antes de reintentar. ${this.readFirebaseMessage(error)}`];
+    }
+  }
 
-    await this.subjectsRepository.importSubjects(validSubjects);
-    await this.auditLogRepository.register({
-      module: 'Asignaturas',
-      action: 'ASIGNATURAS_CSV_IMPORTADO',
-      description: `Se importaron ${validSubjects.length} asignaturas desde CSV.`,
-      user: this.actorData().createdByName,
-      userRole: this.actorData().createdByRole,
-      entity: 'asignaturas',
-      entityId: 'csv',
-      metadata: {
-        validRows: validSubjects.length,
-        duplicateRows: this.duplicatePreviewCount,
-        errorRows: this.errorPreviewCount,
-      },
-    });
-    this.csvImportMessage = `${validSubjects.length} asignaturas guardadas correctamente.`;
-    this.csvImportErrors = [];
-    this.previewRows = [];
+  async resumeSubjectBatch(batchId: string): Promise<void> {
+    try { this.showSubjectBatchResult(await this.subjectBatches.run(batchId)); }
+    catch (error) { this.csvImportErrors = [`No se confirmó el avance. Consulta los lotes antes de reintentar. ${this.readFirebaseMessage(error)}`]; }
+  }
+
+  private showSubjectBatchResult(batch: SubjectBatch): void {
+    if (batch.state === 'COMPLETADO') {
+      this.csvImportErrors = []; this.csvImportMessage = `${batch.next} asignaturas guardadas correctamente.`; return;
+    }
+    const confirmed = batch.rows.slice(0, batch.next).map(row => row.rowNumber).join(', ') || 'ninguna';
+    const pending = batch.rows.slice(batch.next).map(row => row.rowNumber).join(', ') || 'ninguna';
+    this.csvImportMessage = '';
+    this.csvImportErrors = [`Lote ${batch.batchId} detenido. Filas confirmadas: ${confirmed}. `
+      + `Filas pendientes: ${pending}. ${batch.failure?.message ?? ''}`];
   }
 
   dismissCsvFeedback(): void {
@@ -553,6 +580,7 @@ export class SubjectsPageComponent {
   }
 
   cancelPreview(): void {
+    if (this.csvSaving) return;
     this.previewRows = [];
     this.csvImportMessage = '';
     this.csvImportErrors = [];
@@ -751,7 +779,7 @@ export class SubjectsPageComponent {
       const name = this.normalizeSubjectName(this.getCsvValue(row, headerIndex, 'nombre_asignatura'));
       const activeText = this.getCsvValue(row, headerIndex, 'activo');
 
-      if (!explicitSubjectId && !name && !activeText) {
+      if (!row.some(value => value.trim())) {
         return [];
       }
 
@@ -875,6 +903,7 @@ export class SubjectsPageComponent {
       subjectId: context.subjectId,
       name: context.name,
       activeText: context.activeText,
+      expectedUpdatedAt: currentSubject ? (currentSubject.updatedAt || '') : null,
       duplicate,
       payload: context.subjectId && context.name && status && observations.length === 0
         ? {
@@ -895,44 +924,7 @@ export class SubjectsPageComponent {
   }
 
   private parseCsvRows(content: string): string[][] {
-    const rows: string[][] = [];
-    let currentValue = '';
-    let currentRow: string[] = [];
-    let insideQuotes = false;
-
-    for (let index = 0; index < content.length; index++) {
-      const char = content[index];
-      const nextChar = content[index + 1];
-
-      if (char === '"' && insideQuotes && nextChar === '"') {
-        currentValue += '"';
-        index++;
-      } else if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === ',' && !insideQuotes) {
-        currentRow.push(currentValue.trim());
-        currentValue = '';
-      } else if ((char === '\n' || char === '\r') && !insideQuotes) {
-        if (char === '\r' && nextChar === '\n') {
-          index++;
-        }
-        currentRow.push(currentValue.trim());
-        if (currentRow.some((value) => value.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        currentValue = '';
-      } else {
-        currentValue += char;
-      }
-    }
-
-    currentRow.push(currentValue.trim());
-    if (currentRow.some((value) => value.length > 0)) {
-      rows.push(currentRow);
-    }
-
-    return rows;
+    const rows = parseCsvDocument(content); validateCsvStructure(rows, value => this.normalizeCsvHeader(value)); return rows;
   }
 
   private normalizeCsvHeader(header: string): string {
@@ -1031,7 +1023,8 @@ export class SubjectsPageComponent {
   }
 
   subjectRegisteredByLabel(subject: Subject): string {
-    return subject.createdByRole.toLowerCase().includes('sistemas')
+    const role=typeof subject.createdByRole==='string'?subject.createdByRole:'';
+    return role.toLowerCase().includes('sistemas')
       ? 'Sistemas'
       : subject.createdByName || 'Usuario SPAI';
   }
@@ -1045,7 +1038,8 @@ export class SubjectsPageComponent {
       .replace(/\s+/g, ' ');
   }
 
-  private escapeCsvValue(value: string): string {
-    return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  private escapeCsvValue(value: unknown): string {
+    const text=String(value ?? '');
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 }

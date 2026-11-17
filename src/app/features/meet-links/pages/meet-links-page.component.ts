@@ -6,13 +6,13 @@ import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AcademicAssignment, AssignmentsRepository } from '../../assignments/data/assignments.repository';
 import { AcademicGroup, GroupsRepository } from '../../groups/data/groups.repository';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
+import { ProgramsRepository } from '../../nomenclatures/data/programs.repository';
+import { NomenclaturesRepository } from '../../nomenclatures/data/nomenclatures.repository';
 import { MeetLink, MeetLinksRepository, MeetLinkStatus } from '../data/meet-links.repository';
+import { isPostgraduateProgramType } from '../../../core/utils/academic-level';
 
 type MeetSharedFilter = 'TODAS' | 'COMPARTIDAS' | 'SIN_COMPARTIR';
 type MeetSessionView = 'VIRTUAL' | 'POSGRADOS';
-
-const POSTGRADUATE_PROGRAM_CODES = new Set(['EDU', 'MBA', 'MEIT', 'RH']);
-const POSTGRADUATE_TEXT_MARKERS = ['maestria', 'doctorado', 'posgrado', 'postgrado'];
 
 interface MeetLinkDraft {
   meetUrl: string;
@@ -47,16 +47,28 @@ export class MeetLinksPageComponent {
   private readonly assignmentsRepository = inject(AssignmentsRepository);
   private readonly cyclesRepository = inject(CyclesRepository);
   private readonly groupsRepository = inject(GroupsRepository);
+  private readonly programsRepository = inject(ProgramsRepository);
+  private readonly nomenclaturesRepository = inject(NomenclaturesRepository);
   private readonly meetLinksRepository = inject(MeetLinksRepository);
   private readonly userSessionService = inject(UserSessionService);
 
   readonly assignments = this.assignmentsRepository.assignments;
   readonly activeCycle = this.cyclesRepository.activeCycle;
   readonly groups = this.groupsRepository.groups;
+  readonly programs = this.programsRepository.programs;
+  readonly nomenclatures = this.nomenclaturesRepository.nomenclatures;
   readonly meetLinks = this.meetLinksRepository.meetLinks;
   readonly meetLinksReadError = this.meetLinksRepository.readError;
   readonly session = this.userSessionService.session;
+  readonly assignmentsReady = this.assignmentsRepository.ready;
+  readonly assignmentsMessage = computed(() => this.assignmentsRepository.readError() || this.assignmentsRepository.readMessage());
   readonly sessionView = signal<MeetSessionView>('VIRTUAL');
+  readonly meetDataReady = computed(() => this.assignmentsReady() && (this.sessionView() !== 'POSGRADOS'
+    || (this.programsRepository.ready() && this.nomenclaturesRepository.ready())));
+  readonly meetDataMessage = computed(() => !this.assignmentsReady() ? this.assignmentsMessage()
+    : (this.programsRepository.readError() || this.programsRepository.readMessage()
+      || this.nomenclaturesRepository.readError() || this.nomenclaturesRepository.readMessage()
+      || 'Cargando clasificación institucional de programas.'));
 
   searchTerm = '';
   sharedFilter: MeetSharedFilter = 'TODAS';
@@ -105,7 +117,7 @@ export class MeetLinksPageComponent {
     const activeCycle = this.activeCycle();
     const sessionView = this.sessionView();
 
-    if (!activeCycle || !this.canViewMeetLinks()) {
+    if (!activeCycle || !this.canViewMeetLinks() || !this.meetDataReady()) {
       return [];
     }
 
@@ -359,19 +371,14 @@ export class MeetLinksPageComponent {
   }
 
   private isPostgraduateGroup(group: AcademicGroup): boolean {
-    const programCode = group.programAbbreviation.trim().toUpperCase();
-    const searchText = this.normalizeSearchText([
-      group.programAbbreviation,
-      group.programName,
-      group.academicArea,
-    ].join(' '));
-    const areaText = this.normalizeSearchText(group.academicArea);
-    const isHealthArea = areaText.includes('facultad de ciencias de la salud') || areaText.includes('salud');
-    const isCampusTupArea = areaText.includes('campus tup') || (!areaText && !isHealthArea);
-    const hasPostgraduateMarker = POSTGRADUATE_PROGRAM_CODES.has(programCode)
-      || POSTGRADUATE_TEXT_MARKERS.some((marker) => searchText.includes(marker));
+    const abbreviation = group.programAbbreviation.trim().toUpperCase();
+    const matches = new Set(this.nomenclatures().filter(entry => entry.abbreviation.trim().toUpperCase() === abbreviation)
+      .map(entry => entry.programCode.trim().toUpperCase()).filter(Boolean));
+    if (matches.size > 1) return false;
+    const programCode = [...matches][0] || abbreviation;
+    const program = this.programs().find((entry) => entry.code.trim().toUpperCase() === programCode);
 
-    return isCampusTupArea && hasPostgraduateMarker;
+    return isPostgraduateProgramType(program?.programType);
   }
 
   private formatCycleDate(value: string): string {

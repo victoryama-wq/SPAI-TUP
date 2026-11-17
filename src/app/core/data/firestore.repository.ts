@@ -1,6 +1,6 @@
 import { UserSession, UserSessionService } from '../auth/user-session.service';
 import { authorizedQuery } from './authorized-query';
-import { computed, effect, inject, signal } from '@angular/core';
+import { computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import {
   addDoc,
   collection,
@@ -34,6 +34,7 @@ export abstract class FirestoreRepository<T extends { id: string }> {
   private snapshotSequence = 0;
   private readonly dataOwner = signal<UserSession | null>(null);
   private readonly dataSelection = signal('');
+  private readonly subscriptionEpoch = signal(0);
 
   readonly items = computed(() => this.dataOwner() === this.userSession.session() && this.dataSelection() === this.selectionKey() && this.stateSignal() === 'ready' ? this.itemsSignal() : []);
   readonly readState = computed(() => this.dataOwner() === this.userSession.session() && this.dataSelection() === this.selectionKey() ? this.stateSignal() : 'loading');
@@ -50,7 +51,14 @@ export abstract class FirestoreRepository<T extends { id: string }> {
     protected readonly collectionPath: string,
     ...constraints: QueryConstraint[]
   ) {
+    // A listener denied while a retirement was locked cannot resume by itself.
+    // Recreate it only after the operator confirms that the job finished; the
+    // new subscription still performs the normal server authorization checks.
+    const reconnect = () => this.subscriptionEpoch.update(value => value + 1);
+    window.addEventListener('spai:retirement-completed', reconnect);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('spai:retirement-completed', reconnect));
     effect((onCleanup) => {
+      this.subscriptionEpoch();
       const generation = ++this.generation;
       const owner = this.userSession.session();
       this.dataOwner.set(owner);
@@ -59,6 +67,7 @@ export abstract class FirestoreRepository<T extends { id: string }> {
       this.itemsSignal.set([]);
       this.readErrorSignal.set('');
       this.stateSignal.set('loading');
+      if (!this.selectionReady()) { this.collectionQuery = null; this.loadingSignal.set(true); return; }
       try { this.collectionQuery = authorizedQuery(this.firestore, this.collectionPath, [...constraints, ...this.selectionConstraints()], this.userSession.session()?.appUser); }
       catch (error) { console.error(`Consulta no disponible: ${this.collectionPath}`, error); this.collectionQuery = null; this.loadingSignal.set(false); this.stateSignal.set('error'); this.readErrorSignal.set('Consulta no disponible. Solicita revisión del ámbito a Administración General.'); return; }
       if (!this.authService.isAuthenticated() || !this.collectionQuery) {
@@ -66,6 +75,15 @@ export abstract class FirestoreRepository<T extends { id: string }> {
         this.readErrorSignal.set('');
         this.loadingSignal.set(false);
         this.stateSignal.set('restricted');
+        return;
+      }
+
+      // An authorized module can have no eligible selection (for example, no
+      // operative cycle). Show an empty result without querying a sentinel ID.
+      if (!this.selectionAvailable()) {
+        this.collectionQuery = null;
+        this.loadingSignal.set(false);
+        this.stateSignal.set('ready');
         return;
       }
 
@@ -82,7 +100,18 @@ export abstract class FirestoreRepository<T extends { id: string }> {
         this.collectionQuery, { includeMetadataChanges: true },
         (snapshot) => {
           if (generation !== this.generation || owner !== this.userSession.session() || selection !== this.selectionKey()) return;
-          if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+          if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+            if (this.requiresCurrentServerSnapshot()) {
+              // A previously verified row may have been removed by another client.
+              // Do not keep presenting it as current while only cache is available.
+              ++this.refreshSequence;
+              this.itemsSignal.set([]);
+              this.stateSignal.set('loading');
+              this.loadingSignal.set(true);
+              this.readErrorSignal.set('Validando datos vigentes con el servidor. Sin conexión no se muestran registros conservados.');
+            }
+            return;
+          }
           const rows = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as T);
           if (this.retainVerifiedRowsOnRefresh() && !this.acceptsRefreshedRows(rows, this.itemsSignal(), false)) return;
           ++this.snapshotSequence;
@@ -116,10 +145,15 @@ export abstract class FirestoreRepository<T extends { id: string }> {
 
   protected selectionKey(): string { return ''; }
 
+  protected selectionReady(): boolean { return true; }
+
+  protected selectionAvailable(): boolean { return true; }
+
   protected selectionConstraints(): QueryConstraint[] { return []; }
 
   /** Opt-in background refresh. Never retains rows across owner/scope changes. */
   protected retainVerifiedRowsOnRefresh(): boolean { return false; }
+  protected requiresCurrentServerSnapshot(): boolean { return false; }
   protected acceptsRefreshedRows(_next: T[], _current: T[], newerSnapshot: boolean): boolean { return !newerSnapshot; }
 
   refreshFromServer(): Promise<void> {
@@ -164,6 +198,7 @@ export abstract class FirestoreRepository<T extends { id: string }> {
 
   /** One-shot reads use the same scope as subscriptions and cannot cross sessions. */
   protected async readAuthorized(...constraints: QueryConstraint[]) {
+    if (!this.selectionReady()) throw new Error('Espera a que el servidor confirme el ciclo autorizado.');
     const owner = this.userSession.session();
     const target = authorizedQuery(this.firestore, this.collectionPath, constraints, owner?.appUser);
     if (!target || !owner) throw new Error('Acceso denegado o revocado para esta consulta.');

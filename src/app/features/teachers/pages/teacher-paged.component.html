@@ -1,0 +1,21 @@
+<section class="import-panel" aria-label="Consulta paginada de docentes">
+  <a class="secondary-action" routerLink="/docentes">Volver a docentes</a>
+  <h3>Consulta paginada de docentes</h3>
+  <div class="preview-actions">
+    <label>Buscar <input [(ngModel)]="search" placeholder="Nombre o usuario" /></label>
+    <label>Estado <select [(ngModel)]="status"><option value="">Todos</option><option value="PENDIENTE">Pendiente</option><option value="VALIDADO">Activo</option><option value="INACTIVO">Inactivo</option></select></label>
+    <label>Alta desde <input type="date" [(ngModel)]="from" /></label><label>Hasta <input type="date" [(ngModel)]="to" /></label>
+    <button class="secondary-action" type="button" [disabled]="loading()" (click)="apply()">Aplicar filtros</button>
+  </div>
+  @if (loading()) { <p role="status">Consultando docentes…</p> }
+  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="retry()">Reintentar</button></p> }
+  @if (total() !== null) {
+    <p>{{ total() }} docentes en la consulta autorizada.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Docente</th><th>Usuario Moodle</th><th>Estado</th></tr></thead>
+      <tbody>@for (row of rows(); track row.id) { <tr><td>{{ row.fullName }}</td><td>{{ row.moodleUser }}</td><td>{{ row.status === 'VALIDADO' ? 'Activo' : row.status === 'PENDIENTE' ? 'Pendiente' : row.status === 'INACTIVO' ? 'Inactivo' : 'Sin registrar' }}</td></tr> }</tbody>
+    </table></div>
+    <div class="pagination"><button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Anterior</button>
+      <span>Página {{ page() }}</span><button type="button" [disabled]="loading() || !next()" (click)="following()">Siguiente</button></div>
+  }
+</section>

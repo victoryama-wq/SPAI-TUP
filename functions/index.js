@@ -8,7 +8,8 @@ const {
   onDocumentDeleted,
   onDocumentUpdated,
 } = require('firebase-functions/v2/firestore');
-const { HttpsError, onCall } = require('firebase-functions/v2/https');
+const { HttpsError, onCall, onRequest } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const nodemailer = require('nodemailer');
 const { resolveLocalRuntime } = require('./local-runtime');
 
@@ -16,6 +17,28 @@ const localRuntime = resolveLocalRuntime();
 initializeApp(localRuntime ? { projectId: localRuntime.projectId } : undefined);
 
 const db = getFirestore();
+const r04RuntimeAccount='r04-runtime@spai-6ef68.iam.gserviceaccount.com';
+const r04VerifierAccount='r04-verifier@spai-6ef68.iam.gserviceaccount.com';
+const r04RuntimeOptions=localRuntime?{}:{serviceAccount:r04RuntimeAccount};
+// Code only: publishing/activating these schedules requires a separate deployment.
+// The scheduler never calls the local physical-file effect executor.
+exports.r04AssignmentExpiration = onSchedule({schedule:'every 5 minutes',timeZone:'UTC',region:'us-central1',retryCount:3,...r04RuntimeOptions},async()=>{
+  if(!localRuntime&&!await require('./r04/operational-policy').workerEnabled(db,'assignmentExpiration'))return;
+  const outcomes=await require('./r04/assignment-expiration').createAssignmentExpiration(db).sweep();
+  logger.info('R04 assignment retention', {outcomes});
+});
+exports.r04AuditRetention = onSchedule({schedule:'* * * * *',timeZone:'UTC',region:'us-central1',retryCount:3,
+  timeoutSeconds:60,maxInstances:1,concurrency:1,...r04RuntimeOptions},async event=>{
+  const invocationId=require('node:crypto').randomUUID(),eventId=String(event.jobName)+'@'+String(event.scheduleTime);
+  logger.info('R04 audit invocation started',{invocationId,eventId});
+  try{
+    const result=await require('./r04/audit-retention-batches').createAuditRetention(db,{allowEmulator:!!localRuntime,
+      onProgress:batch=>logger.info('R04 audit batch',{invocationId,...batch})}).run({eventId,invocationId});
+    logger.info('R04 audit invocation finished',{invocationId,eventId,...result});
+  }catch(error){logger.error('R04 audit invocation failed',{invocationId,eventId,code:String(error.code||error.message)});throw error;}
+});
+const {guardedWrite,appendAudit}=require('./cycles/retirement-fence');
+const {deliverLegacyNotice}=require('./cycles/legacy-notification');
 const smtpPassword = defineSecret('SPAI_SMTP_PASSWORD');
 
 const SMTP_HOST = 'smtp.gmail.com';
@@ -26,6 +49,17 @@ const BRAND_LOGO_URL = 'https://spai-6ef68.web.app/brand/tup-logo-full.png';
 const BRAND_MASCOT_URL = 'https://spai-6ef68.web.app/brand/tup-mascot-login.png';
 const ASSIGNMENT_ALERTS_CONFIG_ID = 'notificaciones_asignaciones';
 
+async function alreadyAuditedR03(assignmentId, assignment) {
+  if(assignment?.r04OperationId){
+    const audit=await db.doc('bitacora/r04_'+assignment.r04OperationId).get();
+    if(audit.exists&&audit.data().assignmentId===assignmentId)return true;
+  }
+  const operationId=assignment?.r03OperationId;
+  if(typeof operationId!=='string' || !/^[\w.-]{1,361}$/.test(operationId)) return false;
+  const audit=await db.doc(`bitacora/r03_${operationId}`).get();
+  return audit.exists && audit.data().changes?.some(c=>c.collection==='asignaciones' && c.id===assignmentId && (c.afterRevision??c.after?.revision)===assignment.revision);
+}
+
 /**
  * Bitacora confiable, fase inicial.
  *
@@ -34,7 +68,7 @@ const ASSIGNMENT_ALERTS_CONFIG_ID = 'notificaciones_asignaciones';
  * codigo que pueda ejecutar el navegador del usuario.
  */
 exports.auditAssignmentCreated = onDocumentCreated(
-  { document: 'asignaciones/{assignmentId}', region: 'us-central1' },
+  { document: 'asignaciones/{assignmentId}', region: 'us-central1', retry: true },
   async (event) => {
     const assignment = event.data?.data();
 
@@ -42,8 +76,12 @@ exports.auditAssignmentCreated = onDocumentCreated(
       return null;
     }
 
+    if(await alreadyAuditedR03(event.params.assignmentId,assignment)) return null;
+
     return writeTrustedAssignmentAudit({
+      eventId: event.id,
       action: 'ASIGNACION_CREADA_SERVIDOR',
+      eventAt: event.time,
       assignmentId: event.params.assignmentId,
       after: assignment,
       changes: {},
@@ -52,7 +90,7 @@ exports.auditAssignmentCreated = onDocumentCreated(
 );
 
 exports.auditAssignmentUpdated = onDocumentUpdated(
-  { document: 'asignaciones/{assignmentId}', region: 'us-central1' },
+  { document: 'asignaciones/{assignmentId}', region: 'us-central1', retry: true },
   async (event) => {
     const before = event.data?.before.data();
     const after = event.data?.after.data();
@@ -61,6 +99,8 @@ exports.auditAssignmentUpdated = onDocumentUpdated(
       return null;
     }
 
+    if(await alreadyAuditedR03(event.params.assignmentId,after)) return null;
+
     const changes = trustedAssignmentChanges(before, after);
 
     if (!Object.keys(changes).length) {
@@ -68,9 +108,11 @@ exports.auditAssignmentUpdated = onDocumentUpdated(
     }
 
     return writeTrustedAssignmentAudit({
+      eventId: event.id,
       action: after.deletedAt && !before.deletedAt
         ? 'ASIGNACION_ELIMINADA_SERVIDOR'
         : 'ASIGNACION_ACTUALIZADA_SERVIDOR',
+      eventAt: event.time,
       assignmentId: event.params.assignmentId,
       before,
       after,
@@ -80,7 +122,7 @@ exports.auditAssignmentUpdated = onDocumentUpdated(
 );
 
 exports.auditAssignmentDeleted = onDocumentDeleted(
-  { document: 'asignaciones/{assignmentId}', region: 'us-central1' },
+  { document: 'asignaciones/{assignmentId}', region: 'us-central1', retry: true },
   async (event) => {
     const assignment = event.data?.data();
 
@@ -88,8 +130,25 @@ exports.auditAssignmentDeleted = onDocumentDeleted(
       return null;
     }
 
+    if(assignment.pendingDeletionRequestId){
+      const request=await db.doc('solicitudes_baja_r04/'+assignment.pendingDeletionRequestId).get();
+      if(request.exists&&request.data().assignmentId===event.params.assignmentId&&request.data().status==='APROBADA')return null;
+    }
+    if(['CARGADO_MOODLE','VALIDADO'].includes(assignment.status)){
+      const archiveId=require('./r04/service').loadedRecoveryId(event.params.assignmentId,assignment.revision||0);
+      const archive=(await db.doc('recuperacion_asignaciones/'+archiveId).get()).data();
+      if(archive?.kind==='BAJA_CARGADA'&&archive.assignmentId===event.params.assignmentId&&archive.generation===archiveId)return null;
+    }
+    if(assignment.status==='EN_CAPTURA'){
+      const revision=assignment.revision||0;
+      const deletionId=require('./r04/service').captureDeletionId(event.params.assignmentId,revision);
+      const marker=(await db.doc('bajas_captura_r04/'+deletionId).get()).data();
+      if(marker?.assignmentId===event.params.assignmentId&&marker.revision===revision)return null;
+    }
     return writeTrustedAssignmentAudit({
+      eventId: event.id,
       action: 'ASIGNACION_ELIMINADA_SERVIDOR',
+      eventAt: event.time,
       assignmentId: event.params.assignmentId,
       before: assignment,
       changes: { registro: { before: 'Activo', after: 'Eliminado permanentemente' } },
@@ -98,7 +157,7 @@ exports.auditAssignmentDeleted = onDocumentDeleted(
 );
 
 exports.auditAssignmentAlertsConfiguration = onDocumentUpdated(
-  { document: `configuracion/${ASSIGNMENT_ALERTS_CONFIG_ID}`, region: 'us-central1' },
+  { document: `configuracion/${ASSIGNMENT_ALERTS_CONFIG_ID}`, region: 'us-central1', retry: true },
   async (event) => {
     const before = event.data?.before.data() || {};
     const after = event.data?.after.data() || {};
@@ -107,7 +166,7 @@ exports.auditAssignmentAlertsConfiguration = onDocumentUpdated(
       return null;
     }
 
-    return db.collection('bitacora').add({
+    return writeAudit({
       module: 'Bitacora',
       action: after.enabled ? 'ALERTAS_ASIGNACIONES_ACTIVADAS_SERVIDOR' : 'ALERTAS_ASIGNACIONES_PAUSADAS_SERVIDOR',
       description: after.enabled
@@ -125,11 +184,11 @@ exports.auditAssignmentAlertsConfiguration = onDocumentUpdated(
       serverRecordedAt: FieldValue.serverTimestamp(),
       source: 'SERVIDOR',
       integrity: 'VERIFICADO_SERVIDOR',
-    });
+    }, event.id);
   },
 );
 
-function writeTrustedAssignmentAudit({ action, assignmentId, before = null, after = null, changes }) {
+function writeTrustedAssignmentAudit({ eventId, eventAt, action, assignmentId, before = null, after = null, changes }) {
   const assignment = after || before || {};
   const isDeleted = action.includes('ELIMINADA');
   const actorName = trustedText(
@@ -147,7 +206,7 @@ function writeTrustedAssignmentAudit({ action, assignmentId, before = null, afte
     .map((field) => trustedAssignmentFieldLabel(field))
     .join(', ');
 
-  return db.collection('bitacora').add({
+  return writeAudit({
     module: 'Asignaciones',
     action,
     description: isDeleted
@@ -157,6 +216,9 @@ function writeTrustedAssignmentAudit({ action, assignmentId, before = null, afte
         : `El servidor confirmo la actualizacion de ${subject}${summary ? `: ${summary}.` : '.'}`,
     user: actorName,
     userRole: actorRole,
+    actorId: trustedText(isDeleted ? assignment.deletedBy : assignment.updatedBy || assignment.createdBy, '') || null,
+    actorName,
+    actorRole,
     entity: 'asignaciones',
     entityId: assignmentId,
     metadata: {
@@ -169,11 +231,11 @@ function writeTrustedAssignmentAudit({ action, assignmentId, before = null, afte
       changedFields: Object.keys(changes).map((field) => trustedAssignmentFieldLabel(field)),
       changes,
     },
-    createdAt: new Date().toISOString(),
+    createdAt: eventAt,
     serverRecordedAt: FieldValue.serverTimestamp(),
     source: 'SERVIDOR',
     integrity: 'VERIFICADO_SERVIDOR',
-  });
+  }, eventId);
 }
 
 function trustedAssignmentChanges(before, after) {
@@ -244,87 +306,35 @@ exports.sendEmailForNotification = onDocumentCreated(
   {
     document: 'notificaciones/{notificationId}',
     region: 'us-central1',
+    retry: true,
     secrets: localRuntime ? [] : [smtpPassword],
   },
   async (event) => {
-    const snapshot = event.data;
-
-    if (!snapshot) {
-      return;
-    }
-
-    const notification = snapshot.data();
+    if (!event.data) return;
     const notificationId = event.params.notificationId;
-
-    // No recipients, Secret Manager, SMTP or remote assets are accessed locally.
-    if (localRuntime) {
-      await markEmailStatus(notificationId, {
-        emailStatus: 'SIMULADO_LOCAL',
-        emailUpdatedAt: FieldValue.serverTimestamp(),
-        emailRecipients: [],
-        emailRecipientCount: 0,
+    return deliverLegacyNotice(db, notificationId, async notification => {
+      if (localRuntime) {
+        return { emailStatus: 'SIMULADO_LOCAL', emailUpdatedAt: FieldValue.serverTimestamp(),
+          emailRecipients: [], emailRecipientCount: 0 };
+      }
+      if (shouldSkipAssignmentMilestoneEmail(notification)) {
+        return { emailStatus: 'OMITIDO_HITO_NO_VALIDO', emailUpdatedAt: FieldValue.serverTimestamp() };
+      }
+      const recipients = await recipientsForNotification(notification);
+      if (!recipients.length) return { emailStatus: 'SIN_DESTINATARIOS', emailUpdatedAt: FieldValue.serverTimestamp() };
+      const transporter = nodemailer.createTransport({
+        host: SMTP_HOST, port: SMTP_PORT, secure: false,
+        auth: { user: SMTP_USER, pass: smtpPassword.value() },
       });
-      logger.info('Correo simulado en demo-spai-tup.', { notificationId });
-      return;
-    }
-
-    if (shouldSkipAssignmentMilestoneEmail(notification)) {
-      await markEmailStatus(notificationId, {
-        emailStatus: 'OMITIDO_HITO_NO_VALIDO',
-        emailUpdatedAt: FieldValue.serverTimestamp(),
-      });
-      return;
-    }
-
-    const recipients = await recipientsForNotification(notification);
-
-    if (!recipients.length) {
-      await markEmailStatus(notificationId, {
-        emailStatus: 'SIN_DESTINATARIOS',
-        emailUpdatedAt: FieldValue.serverTimestamp(),
-      });
-      return;
-    }
-
-    const transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      secure: false,
-      auth: {
-        user: SMTP_USER,
-        pass: smtpPassword.value(),
-      },
-    });
-
-    try {
       await transporter.sendMail({
-        from: FROM_EMAIL,
-        to: recipients,
+        from: FROM_EMAIL, to: recipients,
         subject: `SPAI TUP - ${notification.title || 'Nueva notificacion'}`,
-        text: plainTextBody(notification),
-        html: htmlBody(notification),
+        text: plainTextBody(notification), html: htmlBody(notification),
       });
-
-      await markEmailStatus(notificationId, {
-        emailStatus: 'ENVIADO',
-        emailSentAt: FieldValue.serverTimestamp(),
-        emailRecipients: recipients,
-        emailRecipientCount: recipients.length,
-      });
-    } catch (error) {
-      logger.error('No se pudo enviar correo de notificacion SPAI.', {
-        notificationId,
-        target: notification.target,
-        type: notification.type,
-        error: error.message,
-      });
-
-      await markEmailStatus(notificationId, {
-        emailStatus: 'ERROR',
-        emailUpdatedAt: FieldValue.serverTimestamp(),
-        emailError: error.message || 'Error desconocido',
-      });
-    }
+      return { emailStatus: 'ENVIADO', emailSentAt: FieldValue.serverTimestamp(),
+        emailUpdatedAt: FieldValue.serverTimestamp(), emailRecipients: recipients,
+        emailRecipientCount: recipients.length };
+    });
   },
 );
 
@@ -339,6 +349,24 @@ const securedCall = (handler, options = {}) => onCall({ region: 'us-central1', .
   }
 });
 const cycleService = require('./cycles/service').createCycleService(db);
+// R04 publication keeps R03's original status declaration. The R05 workflow
+// remains available only to the existing local candidate, never this release.
+const r03Service = require('./r03/service').createR03Service(db,{templateDeclarations:Boolean(localRuntime)});
+exports.r03Command = securedCall(request => r03Service.execute(request.auth, request.data));
+exports.r03Result = securedCall(request => r03Service.result(request.auth, request.data));
+exports.r03Withdraw = securedCall(request => r03Service.withdraw(request.auth, request.data));
+const r04Service = require('./r04/service').createR04Service(db);
+exports.r04Command = securedCall(async request => {
+  if(!localRuntime)await require('./r04/operational-policy').operationalPolicy(db,'assignments');
+  return r04Service.execute(request.auth,request.data);
+},r04RuntimeOptions);
+exports.r04Result = securedCall(request => r04Service.result(request.auth, request.data));
+exports.r04Requests = securedCall(request => r04Service.list(request.auth));
+exports.r04RecoveryList = securedCall(request => r04Service.recoveryList(request.auth));
+exports.r04RecoveryDetail = securedCall(request => r04Service.recoveryDetail(request.auth, request.data));
+exports.r04RecoveryAccess = securedCall(request => r04Service.recoveryAccess(request.auth, request.data));
+exports.r04ExportCheck = securedCall(request => r04Service.exportCheck(request.auth, request.data));
+exports.deliverR03Notification = onDocumentCreated({document:'eventos_r03/{eventId}',region:'us-central1',retry:true},event=>require('./r03/notifications').deliver(db,event.params.eventId,{local:Boolean(localRuntime)}));
 exports.cycleCommand = securedCall(request => cycleService.execute(request.auth, request.data));
 exports.cycleContext = securedCall(request => cycleService.inspect(request.auth));
 exports.securityCommand = securedCall(request => securityService.execute(request.auth, request.data));
@@ -346,13 +374,94 @@ exports.securityDirectory = securedCall(request => securityService.list(request.
 const deletionPreviewKey = defineSecret('SPAI_USER_DELETION_PREVIEW_KEY');
 const userDeletion = require('./security/user-deletion').createUserDeletionService(db, getAuth(), { previewKey: () => deletionPreviewKey.value() });
 exports.userDeletionCommand = securedCall(request => userDeletion.execute(request.auth, request.data), { secrets: [deletionPreviewKey] });
+// Local R04 retirement supports legacy revisions and retains verified foreign history.
+// Same server commands in a release build; absent policy fails closed. No fallback
+// to client deletion, and no custody/destruction adapter is enabled by this export.
+const reconcileEffect = require('./cycles/effect-reconciliation').createEffectReconciliation(db, getAuth());
+exports.c05ReconcileEffect = securedCall(request => reconcileEffect(request.auth, request.data));
+const catalogOperations = require('./cycles/catalog-operations').createCatalogOperations(db);
+const catalogClientAudit = require('./cycles/client-audit').createClientAudit(db);
+exports.c05CatalogOperation = securedCall(request => request.data?.action==='audit.client'
+  ? catalogClientAudit(request.auth,request.data) : catalogOperations(request.auth, request.data));
+const templateCatalog = require('./r05/template-catalog').createTemplateCatalogService(db);
+exports.r05TemplateCatalog = securedCall(request => templateCatalog(request.auth, request.data));
+const templateOperations = require('./r05/template-operations').createTemplateOperations(db);
+exports.r05TemplateCommand = securedCall(request => templateOperations(request.auth, request.data), { timeoutSeconds: 120 });
+const templateExport = require('./r05/template-export').createTemplateExportService(db);
+exports.r05TemplateExport = securedCall(request => templateExport(request.auth, request.data), { timeoutSeconds: 300 });
+const templateChoices = require('./r05/template-declaration').createTemplateChoices(db);
+exports.r05TemplateChoices = securedCall(request => templateChoices(request.auth, request.data), { timeoutSeconds: 120 });
+const categoryOperations = require('./r05/category-operations').createCategoryOperations(db);
+exports.r05CategoryCommand = securedCall(request => categoryOperations(request.auth, request.data), { timeoutSeconds: 120 });
+const programOperations = require('./r05/program-operations').createProgramOperations(db);
+exports.r05ProgramCommand = securedCall(request => programOperations(request.auth, request.data), { timeoutSeconds: 120 });
+const nomenclatureBatch = require('./r05/nomenclature-batch').createNomenclatureBatch(db);
+exports.r05NomenclatureBatch = securedCall(request => nomenclatureBatch(request.auth, request.data), { timeoutSeconds: 120 });
+const categoryBatch = require('./r05/category-batch').createCategoryBatch(db);
+exports.r05CategoryBatch = securedCall(request => categoryBatch(request.auth, request.data), { timeoutSeconds: 120 });
+const subjectBatch = require('./r05/subject-batch').createSubjectBatch(db);
+exports.r05SubjectBatch = securedCall(request => subjectBatch(request.auth, request.data), { timeoutSeconds: 120 });
+const groupBatch = require('./r05/group-batch').createGroupBatch(db);
+exports.r05GroupBatch = securedCall(request => groupBatch(request.auth, request.data), { timeoutSeconds: 120 });
+const teacherBatch = require('./r05/teacher-batch').createTeacherBatch(db);
+exports.r05TeacherBatch = securedCall(request => teacherBatch(request.auth, request.data), { timeoutSeconds: 120 });
+const groupPage = require('./r05/group-page').createGroupPage(db);
+exports.r05GroupPage = securedCall(request => groupPage(request.auth, request.data), { timeoutSeconds: 120 });
+const subjectPage = require('./r05/subject-page').createSubjectPage(db);
+exports.r05SubjectPage = securedCall(request => subjectPage(request.auth, request.data), { timeoutSeconds: 120 });
+const catalogPage = require('./r05/catalog-page').createCatalogPage(db);
+exports.r05CatalogPage = securedCall(request => catalogPage(request.auth, request.data), { timeoutSeconds: 120 });
+const teacherPage = require('./r05/teacher-page').createTeacherPage(db);
+exports.r05TeacherPage = securedCall(request => teacherPage(request.auth, request.data), { timeoutSeconds: 120 });
+const auditPage = require('./r05/audit-page').createAuditPage(db);
+exports.r05AuditPage = securedCall(request => auditPage(request.auth, request.data), { timeoutSeconds: 120 });
+if (localRuntime) {
+  if (localRuntime.offset === 52000) {
+    const { resolve } = require('node:path');
+    const queryRetiredCycle = require('./r04/retired-cycle-query').createRetiredCycleQuery(db, {
+      custodyRoot: resolve(__dirname, process.env.SPAI_CONSOLIDATED_CUSTODY || '../.local/rat04-01/custody'),
+    });
+    exports.rat04RetiredCycleQuery = securedCall(request => queryRetiredCycle(request.auth, request.data));
+    if (process.env.SPAI_CONSOLIDATED_OPERATOR === 'true') {
+      let localOperator;
+      exports.c05RetirementOperator = securedCall(async request => {
+        localOperator ||= import('../tools/e2-r04/unified/operator.mjs').then(m => m.operator());
+        return (await localOperator).execute(request.auth, request.data);
+      });
+    }
+  }
+} else {
+  const custody=require('./r04/firebase-custody').createFirebaseCustody(require('firebase-admin/storage').getStorage().bucket('spai-6ef68-academic-r04'),{
+    provisioningProof:async()=>(await db.doc('r04_control/release-policy').get()).data()?.r04?.bucketMetadata?.provisioningProof,
+  });
+  const source=require('./r04/firestore-source').createFirestoreSource();
+  const packages=require('./r04/firebase-cycle-packages').createFirebaseCyclePackages(db,{custody,source});
+  exports.c05RetirementOperator=securedCall(request=>packages.execute(request.auth,request.data),{...r04RuntimeOptions,timeoutSeconds:540,memory:'1GiB'});
+  const query=require('./r04/retired-cycle-query').createRetiredCycleQuery(db,{load:packages.load});
+  exports.rat04RetiredCycleQuery=securedCall(async request=>{
+    await require('./r04/operational-policy').operationalPolicy(db,'cycles');
+    return query(request.auth,request.data);
+  },r04RuntimeOptions);
+  const deleteCopy=require('./r04/firebase-cycle-deletion').createFirebaseCycleDeletion(db,{custody,packages});
+  exports.r04CycleCopyDelete=securedCall(request=>deleteCopy(request.auth,request.data),{...r04RuntimeOptions,timeoutSeconds:120});
+  exports.r04RestorationVerifier=onRequest({region:'us-central1',...r04RuntimeOptions,invoker:[r04VerifierAccount],timeoutSeconds:540,memory:'1GiB'},async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(req.method!=='POST')return res.status(405).end();
+    try{
+      const result=req.body?.action==='claim'?await packages.claim(r04VerifierAccount,req.body.claimId):
+        req.body?.action==='complete'?await packages.complete(r04VerifierAccount,req.body):null;
+      if(!['claim','complete'].includes(req.body?.action))return res.status(400).json({code:'ACTION_INVALID'});
+      return res.json(result);
+    }catch(error){logger.warn('R04 verifier failed',{code:error.code||'UNKNOWN'});return res.status(409).json({code:error.code||'UNCONFIRMED',message:String(error.message).slice(0,300)});}
+  });
+}
 exports.deliverSecurityNotification = onDocumentCreated({ document: 'eventos_seguridad/{eventId}', region: 'us-central1', retry: true }, event => security.processNotification(db, event.params.eventId, Boolean(localRuntime)));
 exports.syncUserProfileByEmail = securedCall(async request => {
   const auth = request.auth;
   if (!auth?.uid || !auth.token?.email) throw new HttpsError('unauthenticated', 'Inicia sesión.');
   const email = String(auth.token.email).trim().toLowerCase();
   if (!/^[a-z0-9._+-]+@tecplayacar\.edu\.mx$/.test(email) || auth.token.email_verified !== true) throw new HttpsError('permission-denied', 'Se requiere correo institucional verificado.');
-  return db.runTransaction(async tx => {
+  return guardedWrite(db,async tx => {
     const fence = db.doc('seguridad/control'); const lock = await tx.get(fence);
     const uidRef = db.collection('usuarios').doc(auth.uid); const canonical = await tx.get(uidRef);
     const blocked = await Promise.all([tx.get(db.doc('bloqueos_identidad/' + auth.uid)), tx.get(db.doc('bajas_correo/' + email))]);
@@ -642,9 +751,10 @@ function notificationHtmlMessageLines(notification) {
   ].filter((line, index) => index === 0 || Boolean(line));
 }
 
-function markEmailStatus(notificationId, payload) {
-  return db.collection('notificaciones').doc(notificationId).set(payload, { merge: true });
+function writeAudit(payload,eventId) {
+  return appendAudit(db,payload,eventId);
 }
+
 
 function uniqueEmails(emails) {
   return Array.from(new Set(
@@ -674,3 +784,5 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
+// Local demo: the verified retirement archive is published before the operator starts.
+// Local demo: a completed retirement permits a later independent renewal.

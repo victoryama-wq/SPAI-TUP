@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdir,mkdtemp} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {withFirestoreLab} from '../e2-r04/c05-plan/firestore-lab.mjs';
+const root=resolve(import.meta.dirname,'../..');
+const admin=createRequire(resolve(root,'../SPAI-TUP-R04-RAT04-03-INTEGRACION/functions/package.json'))('firebase-admin');
+const {createSubjectBatch}=createRequire(import.meta.url)('../../functions/r05/subject-batch.js');
+const parent=resolve(root,'.local/r05-subject-batch-lab');await mkdir(parent,{recursive:true});const folder=await mkdtemp(join(parent,'run-'));let app;
+try{await withFirestoreLab(folder,async lab=>{
+ assert.notEqual(lab.ports.origin,4225);assert.notEqual(lab.ports.target,4225);process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:'+lab.ports.origin;
+ app=admin.initializeApp({projectId:'demo-spai-r04-c05-plan-source'},'r05-subject-batch-'+Date.now());const db=app.firestore(),actor={uid:'systems'};
+ await db.doc('usuarios/systems').set({authUid:'systems',status:'Activo',permissionSchemaVersion:2,baseRole:'ADMIN_GENERAL',name:'Sistemas ficticio'});
+ await db.doc('usuarios/reader').set({authUid:'reader',status:'Activo',permissionSchemaVersion:2,baseRole:'CUSTOM',permissions:{asignaturas:'VIEW'},scope:{programs:['*']}});
+ await db.doc('r04_control/release-policy').set({schemaVersion:1,state:'READY',protectedCatalogs:true});
+ const row=(id,name,n,expectedUpdatedAt=null)=>({rowNumber:n,subjectId:id,name,status:'Activo',expectedUpdatedAt});
+ let batch=createSubjectBatch(db,{nowMillis:()=>1760000000000}),input={action:'begin',batchId:'good',rows:[row('AA1','MATEMÁTICAS',2),row('AA2','FÍSICA',5)]};
+ await assert.rejects(batch({uid:'reader'},input),e=>e.code==='permission-denied');
+ await assert.rejects(batch(actor,{action:'begin',batchId:'duplicate',rows:[row('AA1','Igual',2),row('AA2','IGUAL',3)]}),e=>e.code==='invalid-argument');
+ let state=await batch(actor,input);assert.equal(state.state,'LISTO');assert.deepEqual(await batch(actor,input),state);
+ state=await batch(actor,{action:'step',batchId:'good'});assert.equal(state.next,1);
+ batch=createSubjectBatch(db,{nowMillis:()=>1760000000000});state=(await batch(actor,{action:'list'})).batches.find(item=>item.batchId==='good');assert.equal(state.next,1);
+ const raced=await Promise.all([batch(actor,{action:'step',batchId:'good'}),batch(actor,{action:'step',batchId:'good'})]);
+ assert(raced.every(item=>item.state==='COMPLETADO'));assert.deepEqual(raced[0].rows.map(item=>item.rowNumber),[2,5]);
+ assert.equal((await db.collection('asignaturas').get()).size,2);assert.equal((await db.collection('bitacora').get()).size,2);
+ await assert.rejects(batch(actor,{action:'begin',batchId:'invalid',rows:[row('AA3','LÓGICA',2),row('AA4','Matematicas',3)]}),e=>e.code==='failed-precondition');
+ assert.equal((await db.doc('asignaturas/AA3').get()).exists,false);
+ const stale={action:'begin',batchId:'stale',rows:[row('AA3','LÓGICA',2),row('AA4','BIOLOGÍA',3)]};await batch(actor,stale);
+ await db.doc('asignaturas/AA4').set({subjectId:'AA4',name:'BIOLOGÍA',updatedAt:'2026-01-01T00:00:00.000Z'});
+ state=await batch(actor,{action:'step',batchId:'stale'});assert.equal(state.next,1);
+ state=await batch(actor,{action:'step',batchId:'stale'});assert.equal(state.state,'DETENIDO');assert.equal(state.failure.index,1);
+ const existing=(await db.doc('asignaturas/AA1').get()).data();
+ await db.doc('asignaciones/ficticia').set({subjectId:'AA1',program:'ADM',group:'27-1 ADM 11 01'});
+ await assert.rejects(batch(actor,{action:'begin',batchId:'reference',rows:[row('AA1','MATEMÁTICAS NUEVAS',2,existing.updatedAt)]}),e=>e.code==='failed-precondition');
+ assert.equal((await db.doc('asignaturas/AA1').get()).data().name,'MATEMÁTICAS');
+ await db.doc('usuarios/systems').update({status:'Inactivo'});await assert.rejects(batch(actor,{action:'list'}),e=>e.code==='permission-denied');
+ console.log('subject-batch-emulator: PASS (validación completa, permisos, recuperación, concurrencia, referencias y avance parcial)');
+},{realRules:true});}finally{if(app)await app.delete();delete process.env.FIRESTORE_EMULATOR_HOST;}

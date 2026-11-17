@@ -10,7 +10,7 @@ function resolveLocalRuntime(env = process.env) {
   if (!local) return null;
   // Firebase's discovery worker does not forward arbitrary SPAI_* variables.
   // Complete, explicit loopback tuples only; the complement cannot use LAN data.
-  const offset = [0, 10000, 20000, 31000, 40000, 43000, 44000, 46000].find(value =>
+  const offset = [0, 10000, 12000, 14000, 16000, 17000, 20000, 30000, 31000, 40000, 43000, 44000, 46000,48000,50000,52000].find(value =>
     env.FIRESTORE_EMULATOR_HOST === `127.0.0.1:${8080 + value}`
     && env.FIREBASE_AUTH_EMULATOR_HOST === `127.0.0.1:${9099 + value}`
     && env.FIREBASE_STORAGE_EMULATOR_HOST === `127.0.0.1:${9199 + value}`);
@@ -18,7 +18,7 @@ function resolveLocalRuntime(env = process.env) {
     || [env.GCLOUD_PROJECT, env.GOOGLE_CLOUD_PROJECT, firebaseConfig.projectId].some(id => id && id !== projectId)) {
     throw new Error('Configuracion local incompleta: se requiere demo-spai-tup y los emuladores locales.');
   }
-  return { projectId };
+  return { projectId, offset };
 }
 
 module.exports = { resolveLocalRuntime };

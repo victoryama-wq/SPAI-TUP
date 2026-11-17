@@ -24,8 +24,8 @@ export function validateFirebaseConfig(config: FirebaseRuntimeConfig): void {
     && typeof window !== 'undefined' && window.location.hostname === local.host
     && ((window.location.protocol === 'https:' && /^[a-z0-9-]+\.[a-z0-9-]+\.devtunnels\.ms$/.test(local.host)
       && ['', '443'].includes(window.location.port) && [local.auth, local.firestore, local.functions, local.storage].every(port => port === 443))
-      || (window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1' && window.location.port === '4206'
-        && [local.auth, local.firestore, local.functions, local.storage].every(port => port === 4206)));
+      || (window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1' && ['4206','4212','4215','4216'].includes(window.location.port)
+        && [local.auth, local.firestore, local.functions, local.storage].every(port => port === Number(window.location.port))));
   const octets = local?.host.split('.').map(Number) ?? [];
   const privateHost = octets.length === 4 && octets.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
     && (octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168));

@@ -1,0 +1,117 @@
+diff --git "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\audit-page.js" "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\audit-page.js"
+index 9771cfa..35e1126 100644
+--- "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\audit-page.js"	
++++ "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\audit-page.js"	
+@@ -1,6 +1,6 @@
+ 'use strict';
+ const P=require('../security/policy');
+-const {readControl}=require('../cycles/retirement-fence');
++const {guardedRead}=require('../cycles/retirement-fence');
+ const key=v=>{P.assert(typeof v==='string'&&/^[\w.-]{1,180}$/.test(v)&&!['.','..'].includes(v),'Identificador inválido.','invalid-argument');return v;};
+ const iso=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString()===v;
+ 
+@@ -24,9 +24,7 @@ function createAuditPage(db,{documentId=()=>require('firebase-admin/firestore').
+       &&(cursor.from??null)===(from??null)&&(cursor.to??null)===(to??null),
+       'El cursor no corresponde a los filtros.','invalid-argument');
+   }
+-  return db.runTransaction(async tx=>{
+-    const control=(await readControl(tx,db)).value;
+-    if(control?.source==='laboratory')P.assert(['OPEN','FINISHED'].includes(control.state),'Vista en mantenimiento.','failed-precondition');
++  return guardedRead(db,async tx=>{
+     const profile=(await tx.get(db.doc('usuarios/'+uid))).data();
+     const grant=profile?.delegationId?(await tx.get(db.doc('delegaciones/'+key(profile.delegationId)))).data():null;
+     const mapping=profile?.permissionSchemaVersion!==2?(await tx.get(db.doc('mapeos_permisos/'+uid))).data():null;
+diff --git "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\catalog-page.js" "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\catalog-page.js"
+index e5953d3..258426d 100644
+--- "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\catalog-page.js"	
++++ "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\catalog-page.js"	
+@@ -1,7 +1,7 @@
+ 'use strict';
+ const {createHash}=require('node:crypto');
+ const P=require('../security/policy');
+-const {readControl}=require('../cycles/retirement-fence');
++const {guardedRead}=require('../cycles/retirement-fence');
+ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+ const key=x=>{P.assert(typeof x==='string'&&/^[\w.-]{1,128}$/.test(x)&&!['.','..'].includes(x),'Identificador inválido.','invalid-argument');return x;};
+ const kinds={nomenclaturas:{collection:'nomenclaturas_programas',module:'nomenclaturas',sort:'abbreviation',statuses:['ACTIVA','INACTIVA']},
+@@ -17,8 +17,7 @@ function createCatalogPage(db,{documentId=()=>require('firebase-admin/firestore'
+    'Paginación inválida.','invalid-argument');
+   P.assert(program===undefined||typeof program==='string'&&/^[A-Z0-9._-]{1,128}$/.test(program),'Programa inválido.','invalid-argument');
+   P.assert(status===undefined||config.statuses.includes(status),'Estado inválido.','invalid-argument');
+-  return db.runTransaction(async tx=>{
+-   const control=(await readControl(tx,db)).value;if(control?.source==='laboratory')P.assert(['OPEN','FINISHED'].includes(control.state),'Vista en mantenimiento.','failed-precondition');
++  return guardedRead(db,async tx=>{
+    const profile=(await tx.get(db.doc('usuarios/'+uid))).data(),grant=profile?.delegationId?(await tx.get(db.doc('delegaciones/'+key(profile.delegationId)))).data():null;
+    const mapping=profile?.permissionSchemaVersion!==2?(await tx.get(db.doc('mapeos_permisos/'+uid))).data():null,actor=P.effective(profile,grant,{mapping});
+    P.assert(actor.active&&['VIEW','EDIT'].includes(actor.permissions[config.module])
+diff --git "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\group-page.js" "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\group-page.js"
+index d89c89a..136cb15 100644
+--- "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\group-page.js"	
++++ "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\group-page.js"	
+@@ -1,7 +1,7 @@
+ 'use strict';
+ const {createHash}=require('node:crypto');
+ const P=require('../security/policy');
+-const {readControl}=require('../cycles/retirement-fence');
++const {guardedRead}=require('../cycles/retirement-fence');
+ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+ const key=x=>{P.assert(typeof x==='string'&&/^[\w.-]{1,128}$/.test(x)&&!['.','..'].includes(x),'Identificador inválido.','invalid-argument');return x;};
+ 
+@@ -17,9 +17,7 @@ function createGroupPage(db,{documentId=()=>require('firebase-admin/firestore').
+   P.assert(cycle===undefined||typeof cycle==='string'&&/^\d{2}-\d$/.test(cycle),'Ciclo inválido.','invalid-argument');
+   P.assert(program===undefined||typeof program==='string'&&/^[A-Z0-9._-]{1,128}$/.test(program),'Programa inválido.','invalid-argument');
+   P.assert(status===undefined||['Activo','Inactivo'].includes(status),'Estado inválido.','invalid-argument');
+-  return db.runTransaction(async tx=>{
+-   const control=(await readControl(tx,db)).value;
+-   if(control?.source==='laboratory')P.assert(['OPEN','FINISHED'].includes(control.state),'Vista en mantenimiento.','failed-precondition');
++  return guardedRead(db,async tx=>{
+    const profile=(await tx.get(db.doc('usuarios/'+uid))).data();
+    const grant=profile?.delegationId?(await tx.get(db.doc('delegaciones/'+key(profile.delegationId)))).data():null;
+    const mapping=profile?.permissionSchemaVersion!==2?(await tx.get(db.doc('mapeos_permisos/'+uid))).data():null;
+diff --git "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\subject-page.js" "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\subject-page.js"
+index a1bf93d..570c552 100644
+--- "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\subject-page.js"	
++++ "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\subject-page.js"	
+@@ -1,7 +1,7 @@
+ 'use strict';
+ const {createHash}=require('node:crypto');
+ const P=require('../security/policy');
+-const {readControl}=require('../cycles/retirement-fence');
++const {guardedRead}=require('../cycles/retirement-fence');
+ const {scanTransaction}=require('../shared/transaction-scan');
+ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+ const key=x=>{P.assert(typeof x==='string'&&/^[\w.-]{1,128}$/.test(x)&&!['.','..'].includes(x),'Identificador inválido.','invalid-argument');return x;};
+@@ -20,9 +20,7 @@ function createSubjectPage(db,{documentId=()=>require('firebase-admin/firestore'
+    'Paginación inválida.','invalid-argument');
+   P.assert(status===undefined||['Activo','Inactivo'].includes(status),'Estado inválido.','invalid-argument');
+   const search=normalize(input.search??'');
+-  return db.runTransaction(async tx=>{
+-   const control=(await readControl(tx,db)).value;
+-   if(control?.source==='laboratory')P.assert(['OPEN','FINISHED'].includes(control.state),'Vista en mantenimiento.','failed-precondition');
++  return guardedRead(db,async tx=>{
+    const profile=(await tx.get(db.doc('usuarios/'+uid))).data();
+    const grant=profile?.delegationId?(await tx.get(db.doc('delegaciones/'+key(profile.delegationId)))).data():null;
+    const mapping=profile?.permissionSchemaVersion!==2?(await tx.get(db.doc('mapeos_permisos/'+uid))).data():null;
+diff --git "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\teacher-page.js" "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\teacher-page.js"
+index a925572..5b7c900 100644
+--- "a/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\verification\\r05-rebase-20261117\\before\\functions\\r05\\teacher-page.js"	
++++ "b/C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112\\functions\\r05\\teacher-page.js"	
+@@ -1,7 +1,7 @@
+ 'use strict';
+ const {createHash}=require('node:crypto');
+ const P=require('../security/policy');
+-const {readControl}=require('../cycles/retirement-fence');
++const {guardedRead}=require('../cycles/retirement-fence');
+ const {scanTransaction}=require('../shared/transaction-scan');
+ const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+ const key=x=>{P.assert(typeof x==='string'&&/^[\w.-]{1,128}$/.test(x)&&!['.','..'].includes(x),'Identificador inválido.','invalid-argument');return x;};
+@@ -19,8 +19,7 @@ function createTeacherPage(db){
+   P.assert(status===undefined||['PENDIENTE','VALIDADO','INACTIVO'].includes(status),'Estado inválido.','invalid-argument');
+   P.assert((from===undefined||iso(from))&&(to===undefined||iso(to))&&(!from||!to||from<=to),'Intervalo de fechas inválido.','invalid-argument');
+   const search=norm(input.search??'');
+-  return db.runTransaction(async tx=>{
+-   const control=(await readControl(tx,db)).value;if(control?.source==='laboratory')P.assert(['OPEN','FINISHED'].includes(control.state),'Vista en mantenimiento.','failed-precondition');
++  return guardedRead(db,async tx=>{
+    const profile=(await tx.get(db.doc('usuarios/'+uid))).data(),grant=profile?.delegationId?(await tx.get(db.doc('delegaciones/'+key(profile.delegationId)))).data():null;
+    const mapping=profile?.permissionSchemaVersion!==2?(await tx.get(db.doc('mapeos_permisos/'+uid))).data():null,actor=P.effective(profile,grant,{mapping});
+    P.assert(actor.active&&['VIEW','EDIT'].includes(actor.permissions.docentes),'Sin consulta vigente de docentes.');

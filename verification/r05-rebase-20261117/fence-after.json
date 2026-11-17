@@ -1,0 +1,364 @@
+{
+  "generatedAt": "2026-11-17T20:53:39.983Z",
+  "scope": "R05 query factories + current R04 read fence; recording transaction double, fictitious data only",
+  "results": [
+    {
+      "name": "grupos",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "grupos",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "grupos",
+        "grupos",
+        "grupos"
+      ]
+    },
+    {
+      "name": "grupos",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "grupos",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "grupos",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "asignaturas",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "asignaturas",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "asignaturas",
+        "asignaturas",
+        "asignaturas",
+        "asignaturas",
+        "asignaturas",
+        "asignaturas"
+      ]
+    },
+    {
+      "name": "asignaturas",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "asignaturas",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "asignaturas",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "docentes",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "docentes",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "docentes"
+      ]
+    },
+    {
+      "name": "docentes",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "docentes",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "docentes",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "nomenclaturas",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "nomenclaturas",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "nomenclaturas_programas",
+        "nomenclaturas_programas",
+        "nomenclaturas_programas"
+      ]
+    },
+    {
+      "name": "nomenclaturas",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "nomenclaturas",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "nomenclaturas",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "categorias",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "categorias",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "moodle_categorias",
+        "moodle_categorias",
+        "moodle_categorias"
+      ]
+    },
+    {
+      "name": "categorias",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "categorias",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "categorias",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "plantillas",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "plantillas",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "configuracion/moodle_catalogo_plantillas",
+        "moodle_plantillas",
+        "moodle_plantillas",
+        "moodle_plantillas"
+      ]
+    },
+    {
+      "name": "plantillas",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "plantillas",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "plantillas",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "bitacora",
+      "scenario": "LOCKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "bitacora",
+      "scenario": "READY",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio",
+        "bitacora",
+        "bitacora"
+      ]
+    },
+    {
+      "name": "bitacora",
+      "scenario": "REVOKED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy",
+        "usuarios/ficticio"
+      ]
+    },
+    {
+      "name": "bitacora",
+      "scenario": "AMBIGUOUS",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    },
+    {
+      "name": "bitacora",
+      "scenario": "UNPREPARED",
+      "state": "PASS",
+      "reads": [
+        "r04_control/c05-laboratory-fence",
+        "r04_control/release-policy"
+      ]
+    }
+  ],
+  "passed": 35,
+  "failed": 0,
+  "firebaseAccess": false,
+  "realDataWrites": 0,
+  "serversStarted": 0,
+  "port4225Accessed": false,
+  "repeatedR04Suites": 0
+}

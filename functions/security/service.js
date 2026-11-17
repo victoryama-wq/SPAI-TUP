@@ -1,6 +1,8 @@
 'use strict';
+const {guardedWrite,guardedSecurityRevocation}=require('../cycles/retirement-fence');
 const { createHash } = require('node:crypto');
 const P = require('./policy');
+const {scanTransaction}=require('../shared/transaction-scan');
 const Inheritance = require('./inheritance');
 const COLLECTIONS = ['usuarios', 'roles_personalizados', 'delegaciones', 'asignaciones_roles', 'revisiones_roles', 'mapeos_permisos'];
 const stable = value => JSON.stringify(value, (_key, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -15,20 +17,25 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
     P.assert(data && typeof data === 'object' && typeof data.action === 'string', 'Operación inválida.', 'invalid-argument');
     const operationId = id(data.operationId);
     const opRef = db.doc(`operaciones_seguridad/${auth.uid}_${operationId}`);
-    return db.runTransaction(async tx => {
-      // Every administrative writer competes on this fence. Reads remain bounded;
-      // exceeding the local rollout bound is a visible error, never a partial migration.
+    // These existing R01 commands only remove authority. They retain every
+    // server permission/version/last-administrator check below, including during
+    // the C05 retirement barrier. All other commands remain fenced.
+    const administrativeWrite = ['deleteUser','revokeDelegation','suspendDelegation'].includes(data.action)
+      ? operation => guardedSecurityRevocation(db,data.action,operation)
+      : operation => guardedWrite(db,operation);
+    return administrativeWrite(async (tx,_fence,recordReduction) => {
+      // Every administrative writer competes on this fence. Full transactional
+      // pagination preserves the global last-admin and role/delegation checks.
       const lockRef = db.doc('seguridad/control');
       const lock = await tx.get(lockRef);
-      const snapshots = await Promise.all(COLLECTIONS.map(c => tx.get(db.collection(c).limit(201))));
-      P.assert(snapshots.reduce((n, s) => n + s.size, 0) <= 200, 'Requiere migración administrativa por lotes: límite local de 200 documentos de seguridad.', 'resource-exhausted');
+      const snapshots = await Promise.all(COLLECTIONS.map(c => scanTransaction(tx, db.collection(c))));
       const state = Object.fromEntries(COLLECTIONS.map((c, i) => [c, Object.fromEntries(snapshots[i].docs.map(d => [d.id, { ...d.data(), id: d.id }]))]));
       const beforeState = structuredClone(state);
       const profile = state.usuarios[auth.uid];
       const actor = P.effective(profile, state.delegaciones[profile?.delegationId], { mapping: state.mapeos_permisos[auth.uid], nowMillis: nowMillis() });
       P.assert(actor.active, actor.revoked ? 'PERMISO_REVOCADO' : 'Perfil no autorizado.');
       const required = {
-        saveUser: 'MANAGE_USERS', deleteUser: 'MANAGE_USERS', saveRole: 'MANAGE_CUSTOM_ROLE_DEFINITIONS', deleteRole: 'MANAGE_CUSTOM_ROLE_DEFINITIONS',
+        saveUser: 'MANAGE_USERS', unifySystems: 'MANAGE_USERS', deleteUser: 'MANAGE_USERS', saveRole: 'MANAGE_CUSTOM_ROLE_DEFINITIONS', deleteRole: 'MANAGE_CUSTOM_ROLE_DEFINITIONS',
         grantDelegation: 'MANAGE_SYSTEM_DELEGATIONS', revokeDelegation: 'MANAGE_SYSTEM_DELEGATIONS', suspendDelegation: 'MANAGE_SYSTEM_DELEGATIONS',
         assignRole: 'MANAGE_CUSTOM_ROLES', removeRole: 'MANAGE_CUSTOM_ROLES', resolveReview: 'RESOLVE_AUX_ROLE_REVIEWS',
         previewInheritance: 'MANAGE_USERS', applyInheritance: 'MANAGE_USERS', approveMapping: 'MANAGE_USERS', previewMigration: 'MANAGE_USERS', applyMigration: 'MANAGE_USERS',
@@ -38,6 +45,7 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
       const previous = await tx.get(opRef);
       if (previous.exists) {
         P.assert(previous.data().requestHash === hash(data), 'Identificador de reintento reutilizado con datos distintos.', 'already-exists');
+        recordReduction?.({replay:true});
         return previous.data().result;
       }
       const reason = data.action === 'previewInheritance' ? 'Consultar vista previa de herencia' : String(data.reason ?? '').trim();
@@ -84,6 +92,24 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
         write('usuarios', userId, { ...user, permissions, capabilities: [...new Set(capabilities)], scope, access: Object.fromEntries(P.MODULES.map(k => [k, permissions[k] !== 'NONE'])) });
       }
       switch (data.action) {
+        case 'unifySystems': {
+          P.assert(P.isGeneral(profile) && profile.authUid === auth.uid, 'La unificación requiere Sistemas vigente.');
+          P.assert(data.confirm === true, 'Confirma expresamente la unificación en Sistemas.', 'invalid-argument');
+          P.assert(target && !target.deletedAt && !target.identityAliasOf && target.authUid === targetId && target.permissionSchemaVersion === 2 && target.baseRole === 'ADMIN_OPERATIVO', 'La cuenta no es una identidad canónica elegible para unificación.', 'failed-precondition');
+          requireRevision(target, data.expectedRevision);
+          P.assert(['Activo','Inactivo'].includes(target.status), 'Estado personal no reconocido.', 'failed-precondition');
+          P.assert(!Object.values(state.asignaciones_roles).some(a => a.userId === targetId && a.status === 'ACTIVE'), 'La cuenta conserva roles incompatibles; requiere revisión expresa.', 'failed-precondition');
+          const access = P.effective({...target, baseRole:'ADMIN_GENERAL', status:'Activo'}, null);
+          const grants = Object.values(state.delegaciones).filter(g => g.userId === targetId && ['ACTIVE','SUSPENDED'].includes(g.status));
+          for (const grant of grants) write('delegaciones', grant.id, {...grant, status:'REVOKED', revokedBy:auth.uid, revokedAt:now, reason, retiredByUnification:operationId});
+          write('usuarios', targetId, {...target, baseRole:'ADMIN_GENERAL', role:'Sistemas', delegationId:null,
+            permissions:access.permissions, basePermissions:access.permissions, capabilities:access.capabilities, baseCapabilities:access.capabilities,
+            scope:access.scope, baseScope:access.scope, access:Object.fromEntries(P.MODULES.map(k => [k,true])), assignedPrograms:['*'],
+            migrationDenials:[], legacyAuthorization:null, systemsUnification:{operationId, actorId:auth.uid, at:now, previousBaseRole:target.baseRole}});
+          result.revokedDelegationIds = grants.map(g => g.id);
+          result.baseRole = 'ADMIN_GENERAL';
+          break;
+        }
         case 'previewInheritance': {
           const plan = Inheritance.plan(state, auth.uid, id(data.sourceId), targetId, data.replace, serverMillis);
           result.inheritancePreview = {...plan.review, previewId:operationId, generatedAt:now,
@@ -98,7 +124,8 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
           const plan = Inheritance.plan(state, auth.uid, preview.sourceId, targetId, preview.replace, confirmationMillis);
           P.assert(plan.fingerprint===preview.fingerprint, 'HERENCIA_PREVIEW_OBSOLETA: cambió una condición relevante.', 'aborted');
           Object.assign(result, Inheritance.apply(state, plan, auth.uid, operationId, now, write));
-          P.assert(COLLECTIONS.reduce((n,c)=>n+Object.keys(state[c]).length,0)<=200, 'La herencia excedería el límite administrativo de 200 documentos.', 'resource-exhausted');
+          // The directory size does not limit inheritance. The complete scan and
+          // the actual write set are budgeted separately, before commit.
           result.reviewIds = Object.values(state.revisiones_roles).filter(r=>hash(r)!==hash(beforeState.revisiones_roles[r.id]??null)).map(r=>r.id);
           tx.update(previewRef,{appliedAt:now,appliedBy:auth.uid});
           break;
@@ -110,6 +137,8 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
           requireRevision(target, data.expectedRevision);
           const input = data.value;
           P.assert(input && P.BASE_ROLES.includes(input.baseRole) && ['Activo', 'Inactivo'].includes(input.status), 'Perfil inválido.', 'invalid-argument');
+          P.assert(input.baseRole !== 'ADMIN_OPERATIVO', 'Este perfil ya no es asignable; utiliza Sistemas.', 'failed-precondition');
+          P.assert(target?.baseRole !== 'ADMIN_OPERATIVO', 'Utiliza la unificación auditada de esta cuenta antes de editar su perfil.', 'failed-precondition');
           P.assert(typeof input.email === 'string' && /^[a-z0-9._+-]+@tecplayacar\.edu\.mx$/.test(input.email), 'Correo institucional inválido.', 'invalid-argument');
           P.assert(typeof input.name === 'string' && input.name.trim().length >= 2, 'Nombre obligatorio.', 'invalid-argument');
           P.assert(!target?.identityAliasOf, 'Edita el perfil vinculado, no su referencia histórica.', 'failed-precondition');
@@ -152,17 +181,7 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
           write('roles_personalizados', targetId, { ...state.roles_personalizados[targetId], status: 'RETIRED' });
           break;
         case 'grantDelegation': {
-          fresh('delegaciones');
-          P.assert(target?.baseRole === 'ADMIN_OPERATIVO' && targetId !== auth.uid, 'Selecciona un auxiliar.');
-          requireRevision(target, data.expectedRevision);
-          P.assert(!Object.values(state.delegaciones).some(d => d.userId === targetId && d.status === 'ACTIVE'), 'Revoca la delegación anterior antes de otorgar otra.', 'failed-precondition');
-          const capabilities = P.list(data.value?.capabilities);
-          P.assert(capabilities.every(c => P.DELEGABLE.includes(c) || c === P.REQUEST_CAPABILITY), 'Capacidad no delegable.');
-          const grant = { userId: targetId, status: 'ACTIVE', permissions: P.levels(data.value?.permissions), capabilities, scope: P.scope(data.value?.scope), grantedBy: auth.uid, previousDelegationId: target.delegationId ?? null, createdAt: now };
-          write('delegaciones', operationId, grant);
-          write('usuarios', targetId, { ...target, delegationId: operationId, permissions: grant.permissions, capabilities, scope: grant.scope, access: Object.fromEntries(P.MODULES.map(k => [k, grant.permissions[k] !== 'NONE'])) });
-          result.delegationId = operationId;
-          break;
+          P.fail('No se otorgan nuevas delegaciones: utiliza la unificación auditada en Sistemas.', 'failed-precondition');
         }
         case 'revokeDelegation': case 'suspendDelegation': {
           const grant = state.delegaciones[targetId];
@@ -265,25 +284,34 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
         const before = beforeState[collection][key] ?? null;
         if (hash(before) !== hash(after)) { tx.set(db.doc(`${collection}/${key}`), after); changes.push({ collection, id: key, before, after }); }
       }
+      P.assert(changes.length <= 400, 'La operación requiere un procedimiento administrativo por lotes; no se aplicaron cambios parciales.', 'resource-exhausted');
       const eventId = `${auth.uid}_${operationId}`;
       const actualActor = { uid: auth.uid, name: profile.name, role: profile.baseRole, area: profile.area ?? 'Área no registrada' };
       tx.create(db.doc(`bitacora/${eventId}`), { module: 'usuarios', action: data.action, entityId: targetId, actor: actualActor, reason, changes, integrity: 'VERIFICADO_SERVIDOR', source: 'SERVER', createdAt: now });
       tx.create(db.doc(`eventos_seguridad/${eventId}`), { actor: actualActor, reason, action: data.action, entityId: targetId, reviewIds: result.reviewIds ?? [], recipients: Object.values(state.usuarios).filter(P.isGeneral).map(u => u.id), state: 'PENDING', attempts: 0, error: null, deduplicationKey: eventId, createdAt: now });
-      tx.create(opRef, { requestHash: hash(data), result, createdAt: now });
+      // Operational proof of authority reductions, separate from the minimal log.
+      // This replaces the full audit image; it is not another assignment backup.
+      tx.create(opRef, { requestHash: hash(data), result, createdAt: now,
+        ...(['deleteUser','revokeDelegation','suspendDelegation'].includes(data.action)?{authorityChanges:changes}:{}) });
       tx.set(lockRef, { revision: revision(lock.data()) + 1 });
+      // The retirement journal derives only from this authorized transaction's
+      // actual writes, never paths or purported authority supplied by a client.
+      recordReduction?.({actorUid:auth.uid,targetId,operationId,paths:[
+        ...changes.map(change=>change.collection+'/'+change.id),
+        'bitacora/'+eventId,'eventos_seguridad/'+eventId,opRef.path,lockRef.path,
+      ]});
       return result;
     });
   }
   async function list(auth) {
     P.assert(auth?.uid, 'Inicia sesión.', 'unauthenticated');
-    return db.runTransaction(async tx => {
+    return guardedWrite(db,async tx => {
       const profile = (await tx.get(db.doc(`usuarios/${auth.uid}`))).data();
       const grant = profile?.delegationId ? (await tx.get(db.doc(`delegaciones/${profile.delegationId}`))).data() : null;
       const mapping = profile?.permissionSchemaVersion !== 2 ? (await tx.get(db.doc(`mapeos_permisos/${auth.uid}`))).data() : null;
       const actor = P.effective(profile, grant, { mapping, nowMillis: nowMillis() });
       P.requireCapability(actor, 'MANAGE_CUSTOM_ROLES');
-      const docs = await Promise.all(COLLECTIONS.slice(0, 5).map(c => tx.get(db.collection(c).limit(201))));
-      P.assert(docs.every(s => s.size <= 200), 'Directorio excede el límite local.', 'resource-exhausted');
+      const docs = await Promise.all(COLLECTIONS.slice(0, 5).map(c => scanTransaction(tx, db.collection(c))));
       const result = Object.fromEntries(COLLECTIONS.slice(0, 5).map((c, i) => [c, docs[i].docs.map(d => ({ ...d.data(), id: d.id }))]));
       if (actor.baseRole !== 'ADMIN_GENERAL') {
         result.usuarios = result.usuarios.filter(u => !u.identityAliasOf && u.permissionSchemaVersion === 2 && ['COORDINACION_ACADEMICA', 'ALTA_DOCENTES', 'CUSTOM'].includes(u.baseRole) && P.list(u.assignedPrograms).length > 0 && P.subset(P.list(u.assignedPrograms), actor.scope.programs));
@@ -301,7 +329,7 @@ function createSecurityService(db, { nowMillis = Date.now } = {}) {
 
 async function processNotification(db, eventId, local) {
   // No external sender in R01. In a non-local environment keep delivery pending.
-  try { return await db.runTransaction(async tx => {
+  try { return await guardedWrite(db,async tx => {
     const ref = db.doc(`eventos_seguridad/${eventId}`); const snapshot = await tx.get(ref);
     if (!snapshot.exists || snapshot.data().state === 'SIMULADO_LOCAL' || (!local && snapshot.data().state === 'DELIVERY_NOT_CONFIGURED')) return;
     const event = snapshot.data();
@@ -310,7 +338,7 @@ async function processNotification(db, eventId, local) {
   }); } catch (error) {
     // Do not undo the committed command. Record a retryable consumer failure.
     // If Firestore itself is unavailable the original pending event remains.
-    await db.runTransaction(async tx => {
+    await guardedWrite(db,async tx => {
       const ref = db.doc(`eventos_seguridad/${eventId}`); const snapshot = await tx.get(ref);
       if (snapshot.exists && !['SIMULADO_LOCAL', 'DELIVERY_NOT_CONFIGURED'].includes(snapshot.data().state)) tx.update(ref, { state: 'RETRY_PENDING', attempts: snapshot.data().attempts + 1, error: String(error.code ?? 'processing-failed'), lastAttemptAt: new Date().toISOString() });
     }).catch(() => {});

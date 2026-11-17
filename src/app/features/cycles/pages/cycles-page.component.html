@@ -1,7 +1,7 @@
 @if (cycleMessage()) { <p class="form-error" role="status">{{ cycleMessage() }}</p> }
 @if (formError && !isFormOpen) { <p class="form-error" role="alert">{{ formError }}</p> }
 @if (processing() || updating()) { <p class="cycle-processing" role="status">{{ refreshing() ? 'Actualizando el estado autorizado…' : 'Procesando la operación…' }}</p> }
-@if (refreshError() || contextError() || cyclesReadState() === 'error' || cyclesReadState() === 'denied') {
+@if (!retirementReadOnly() && (refreshError() || contextError() || cyclesReadState() === 'error' || cyclesReadState() === 'denied')) {
   <div class="cycle-refresh" role="alert">
     <p>{{ refreshError() || contextError() || cyclesReadMessage() }}</p>
     <button class="secondary-action" type="button" [disabled]="refreshing() || processing()" (click)="retryQuery()">Reintentar actualización</button>
@@ -15,6 +15,7 @@
       <p>Activa un ciclo de trabajo y conserva los anteriores como histórico de consulta.</p>
     </div>
 
+    <div class="cycle-header-actions">
     @if (mayCreate()) {
     <div class="new-cycle-control" [attr.tabindex]="!canCreateCycle() || isSaving ? 0 : null" [attr.role]="!canCreateCycle() || isSaving ? 'group' : null" [attr.aria-label]="!canCreateCycle() || isSaving ? 'Nuevo ciclo no disponible' : null" [attr.aria-describedby]="!canCreateCycle() || isSaving ? 'new-cycle-help' : null">
     <button class="primary-action" type="button" [disabled]="!canCreateCycle() || isSaving" [attr.aria-describedby]="!canCreateCycle() || isSaving ? 'new-cycle-help' : null" (click)="openForm()">
@@ -26,6 +27,7 @@
     @if (!canCreateCycle() || isSaving) { <span class="new-cycle-help" id="new-cycle-help" role="tooltip">{{ createBlockedReason() || 'Espera a que termine la operación actual.' }}</span> }
     </div>
     }
+    </div>
   </section>
 
   <div class="cycle-summary" [attr.aria-busy]="cyclesReadState() === 'loading'">
@@ -58,6 +60,14 @@
     <header class="notice-heading"><span>Ciclo operativo</span><h3 id="cycle-dialog-title" tabindex="-1" data-initial-focus>Ciclo {{ cycle.code }}</h3></header>
     <div class="notice-body"><dl class="cycle-facts"><div><dt>Estado actual</dt><dd><span class="status-badge" [class.capture]="cycle.status === 'Captura'">{{ cycle.status === 'Preparacion' ? 'Preparación' : cycle.status }}</span></dd></div><div><dt>Cierre de captura registrado</dt><dd>{{ cycle.tentativeCaptureCloseAt ? formatDate(cycle.tentativeCaptureCloseAt) : 'Sin fecha definida' }}</dd></div></dl></div>
     <footer class="notice-actions"><button class="secondary-action" type="button" (click)="dismissInformation()">Entendido</button>@if (cycle.status === 'Captura' && canOperate(cycle)) { <button class="primary-action" type="button" [disabled]="!canOperate(cycle)" (click)="closeCapture(cycle)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" /></svg>Cerrar captura</button> }</footer>
+  }
+</dialog>
+
+<dialog #retirementDialog class="cycle-retirement-dialog" aria-label="Eliminar ciclo" (cancel)="closeRetirement($event)">
+  @if (retirementTarget(); as cycle) {
+    <header class="retirement-dialog-heading"><div><span>CONTROL DE CICLOS</span><h3>Eliminar ciclo {{ cycle.code }}</h3></div><button type="button" aria-label="Cerrar" (click)="closeRetirement()">×</button></header>
+    <p class="retirement-dialog-intro">El ciclo se retirará de la operación y quedará disponible en Recuperación privada. No se elimina de Moodle.</p>
+    <spai-cycle-retirement-operator [embedded]="true" [selectedCycleId]="cycle.id" />
   }
 </dialog>
 
@@ -182,7 +192,7 @@
         </tr>
       </thead>
       <tbody>
-        @if (!cyclesReady()) { <tr><td colspan="10" [attr.role]="cyclesReadState() === 'error' || cyclesReadState() === 'denied' ? 'alert' : 'status'">{{ cyclesReadMessage() }}</td></tr> } @else if (!cycles().length) { <tr><td colspan="10">No hay ciclos en la consulta autorizada.</td></tr> }
+        @if (!cyclesReady() && !retirementReadOnly()) { <tr><td colspan="10" [attr.role]="cyclesReadState() === 'error' || cyclesReadState() === 'denied' ? 'alert' : 'status'">{{ cyclesReadMessage() }}</td></tr> } @else if (!cycles().length) { <tr><td colspan="10">No hay ciclos en la consulta autorizada.</td></tr> }
         @for (cycle of cycles(); track cycle.id) {
           <tr>
             <td><strong class="cycle-code">{{ cycle.code }}</strong></td>
@@ -231,8 +241,8 @@
                     </div>
                   }
                 </div>
-              } @else if (canDeleteCycle(cycle)) {
-                <button class="cycle-close-action danger" type="button" aria-label="Eliminar ciclo histórico" (click)="deleteCycle(cycle)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg><span class="action-tooltip" aria-hidden="true">Eliminar ciclo histórico</span></button>
+              } @else if (canDeleteCycle(cycle) || canRetireCycle(cycle)) {
+                <button class="cycle-close-action danger" type="button" aria-label="Eliminar ciclo" (click)="localRetirement ? retireCycle(cycle) : deleteCycle(cycle)" [disabled]="localRetirement && !canRetireCycle(cycle)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg><span class="action-tooltip" aria-hidden="true">Eliminar ciclo</span></button>
               } @else { <span>Solo consulta</span> }
             </td>
           </tr>

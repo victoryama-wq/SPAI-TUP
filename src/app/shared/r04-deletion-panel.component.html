@@ -1,0 +1,80 @@
+@if(visible()){
+  <section class="r04-panel" [class.module-view]="showGeneralSwitch()" aria-labelledby="r04-tracking-title">
+    <header class="r04-panel-header">
+      <div><span class="eyebrow">{{showGeneralSwitch()?'BANDEJA DE SISTEMAS':'SEGUIMIENTO DE SOLICITUDES'}}</span><h2 id="r04-tracking-title">Bajas de asignaciones</h2><p>Consulta la verificación y la respuesta de Sistemas.</p></div>
+      <div class="r04-header-actions">
+      @if(showGeneralSwitch()){
+        <button type="button" class="general-view-switch" (click)="generalRequested.emit()" [disabled]="flow.busy()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16"/></svg>
+          Solicitudes generales
+        </button>
+      }
+      <button type="button" class="refresh-action" (click)="refresh()" [disabled]="flow.busy()||loading()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></svg>
+        Actualizar seguimiento
+      </button>
+      </div>
+    </header>
+    @if(flow.notice()){<p class="r04-feedback" role="status">{{flow.notice()}}</p>}
+    @if(flow.error()){<p class="r04-feedback error" role="alert">{{flow.error()}}</p>}
+    @if(flow.unknown();as pending){
+      <div class="r04-feedback"><p>Operación pendiente de aclarar: {{pending.operationId}}</p><button type="button" (click)="flow.query()" [disabled]="flow.busy()">Consultar resultado</button><button type="button" (click)="flow.retry()" [disabled]="flow.busy()">Reintentar mismo intento</button></div>
+    }
+    <div class="r04-table-frame" [attr.aria-busy]="loading()">
+      <table aria-label="Solicitudes de baja En revisión">
+        <thead><tr><th>Asignación</th><th>Ciclo y grupo</th><th>Solicitante y motivo</th><th>Estado</th><th>Último seguimiento</th><th class="actions-column">Acciones</th></tr></thead>
+        <tbody>
+          @for(r of flow.requests();track r.id){
+            <tr>
+              <td><span class="moodle-id">{{r.moodleId}}</span><strong class="subject-name">{{r.subjectName}}</strong></td>
+              <td><span class="cycle-chip">{{r.cycle}}</span><span class="secondary-line">{{r.group}}</span></td>
+              <td><strong>{{r.requestedByName}}</strong><p class="row-note">{{r.reason}}</p></td>
+              <td><span class="state-badge" [class.approved]="r.status==='APROBADA'" [class.rejected]="r.status==='RECHAZADA'">{{statusLabel(r.status)}}</span></td>
+              <td>
+                @if(r.verification;as verification){
+                  <strong class="verification-result">{{label(verification.result)}}</strong>
+                  <span class="secondary-line">{{verification.actorName}}</span>
+                  <time class="secondary-line" [attr.datetime]="verification.at">{{verification.at | date:'dd/MM/yyyy · HH:mm':'-0500'}}</time>
+                  @if(verification.simulated){<span class="simulation-tag">Declaración simulada</span>}
+                }@else{<span class="secondary-line">Sin verificación registrada</span>}
+                @if(r.lastResponse){<p class="row-note">{{r.lastResponse}}</p>}
+              </td>
+              <td class="actions-column">
+                @if(resolver()&&r.status==='PENDIENTE'){
+                  <button class="icon-action" type="button" aria-label="Verificar y resolver" title="Verificar y resolver" (click)="open(r)" [disabled]="flow.busy()">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 12 2 2 4-4M12 3l8 4v5c0 4-3 7-8 9-5-2-8-5-8-9V7z"/></svg>
+                  </button>
+                }@else{<span class="no-action" aria-label="Sin acciones disponibles">—</span>}
+              </td>
+            </tr>
+          }@empty{<tr><td colspan="6" class="empty-state">{{loading()?'Consultando solicitudes…':flow.error()?'No se pudo confirmar la consulta.':'No hay solicitudes de baja en esta consulta.'}}</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+@if(selected();as r){
+  <div class="r04-backdrop">
+    <section class="r04-dialog" role="dialog" aria-modal="true" aria-labelledby="r04-title" aria-describedby="r04-description">
+      <header class="r04-modal-header">
+        <div><span class="eyebrow">ASIGNACIONES · BAJA CONTROLADA</span><h2 id="r04-title">Verificación de baja</h2><p id="r04-description">Registra el resultado y documenta la respuesta de Sistemas.</p></div>
+        <button class="close-action" type="button" aria-label="Cerrar verificación" title="Cerrar" (click)="close()" [disabled]="flow.busy()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </header>
+      <div class="r04-modal-body">
+        <section class="assignment-summary" aria-label="Asignación a verificar">
+          <div class="identity-strip"><span class="identity-label">ID MOODLE</span><strong>{{r.moodleId}}</strong><span class="state-badge">En revisión</span></div>
+          <h3>{{r.subjectName}}</h3><p>{{r.group}} <span aria-hidden="true">·</span> Ciclo {{r.cycle}}</p>
+          <small>Solicita {{r.requestedByName}}</small><p class="request-reason"><b>Motivo de la solicitud:</b> {{r.reason}}</p>
+        </section>
+        <aside class="r04-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 18H2L12 3ZM12 9v4m0 4h.01"/></svg><div><strong>Verifica antes de autorizar</strong><p>En revisión no garantiza que el curso no exista en Moodle. Si otra asignación lo necesita, no debe retirarse.</p><small>{{simulated ? 'Demo: declaración simulada. Sin conexión ni eliminación en Moodle real.' : 'Declaración de Sistemas: registra lo comprobado. SPAI no consulta ni elimina cursos en Moodle.'}}</small></div></aside>
+        <label class="field"><span>Resultado de verificación</span><select aria-label="Resultado de verificación" [(ngModel)]="result" (ngModelChange)="confirmed=false" [disabled]="flow.busy()"><option value="">Selecciona expresamente</option><option value="NO_EXISTE_MOODLE">Verificado: no existe en Moodle</option><option value="ELIMINACION_CONFIRMADA">Eliminación en Moodle confirmada por el responsable</option><option value="PENDIENTE_VERIFICACION_RETIRO">Pendiente de verificación o retiro</option><option value="BAJA_SPAI_CONSERVAR_HISTORICO">Baja sólo en SPAI; conservar histórico y Moodle</option></select></label>
+        @if(onlySpai()){<p class="r04-feedback" role="status">La baja afecta únicamente a esta asignación del ciclo {{r.cycle}} en SPAI. La referencia del otro ciclo cerrado y el curso Moodle se conservan sin cambios. El servidor comprobará que no existan vínculos con esta asignación. Podrás recuperarla durante 30 días desde la confirmación.</p>}
+        <label class="field"><span>Motivo y resultado de la comprobación</span><textarea aria-label="Motivo de verificación" [(ngModel)]="reason" rows="3" maxlength="2000" placeholder="Describe lo verificado y el motivo de tu respuesta." [disabled]="flow.busy()"></textarea></label>
+        <p class="audit-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v3H8zM6 5H4v16h16V5h-2M8 11h8M8 15h6"/></svg>El ID Moodle mostrado, el resultado, tu identidad, la fecha y el motivo quedan registrados en Bitácora.</p>
+        <label class="r04-check"><input type="checkbox" [(ngModel)]="confirmed" [disabled]="flow.busy()" /><span>{{onlySpai() ? 'Confirmo únicamente la baja recuperable de esta asignación en SPAI; conservo el histórico y Moodle sin cambios.' : 'Confirmo expresamente el resultado registrado y solicito la baja recuperable sólo si corresponde.'}}</span></label>
+        @if(localError()||flow.error()){<p class="r04-feedback error" role="alert">{{localError()||flow.error()}}</p>}
+      </div>
+      <footer class="r04-modal-footer"><button type="button" class="secondary-action" (click)="close()" [disabled]="flow.busy()">Cancelar</button><div class="resolution-actions"><button type="button" class="reject-action" (click)="resolve('REJECT')" [disabled]="flow.busy()||reason.trim().length<4">Rechazar solicitud</button><button type="button" class="secondary-action" (click)="resolve('FOLLOW_UP')" [disabled]="flow.busy()||!result||reason.trim().length<4">Guardar seguimiento</button><button type="button" class="primary-action" (click)="resolve('APPROVE')" [disabled]="flow.busy()||!confirmed||!result||result==='PENDIENTE_VERIFICACION_RETIRO'||reason.trim().length<4">Aprobar baja recuperable</button></div></footer>
+    </section>
+  </div>
+}

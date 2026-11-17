@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "version": "r05-preparacion-464d45b7fa11",
+  "codeSha256": "464d45b7fa11864cc7297f29feebfe8c25f525657722790acb79589b6a0f4a7a",
+  "versionScope": "Sorted path TAB SHA256 of the five changed R05 query source files, LF joined; not a Git commit or complete release",
+  "recordedAt": "2026-11-17T20:55:15.524Z",
+  "candidate": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-07-30\\hola-codex-continuaremos-el-proyecto-spai\\outputs\\r04-r05-integracion-final-20261112",
+  "closure": {
+    "path": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\conformidad-r04-20261117.json",
+    "sha256": "e3cc8a3f3229f440dc4f51365b4c13c6b7cd52fd7d1ab409bfc35378a46a548d",
+    "recordedAt": "2026-11-17T20:38:19Z",
+    "publication": {
+      "base": "r04-coordinado-a049ab06780a",
+      "frontend": "r04-csv-responsables-f08f5001b882",
+      "hosting": "sites/spai-6ef68/versions/f53ca519c5c39ce2",
+      "c05CatalogOperation": "c05catalogoperation-00002-suz",
+      "r04Command": "r04command-00003-bek",
+      "auditRetention": "r04auditretention-00002-zah",
+      "rules": "projects/spai-6ef68/rulesets/c53dc7a0-8142-4bbc-a83b-2ab1bd6b817d",
+      "lastPublicationEvidence": "teacher-csv/after-publication.json",
+      "newPublication": false
+    }
+  },
+  "archivedPatches": [
+    {
+      "name": "R05-integracion-v2.patch",
+      "sha256": "9599944962081d7de162f6361d68780e9a5b9a8647dfb53c4b3b0dc812a5dcf0",
+      "pathCount": 15,
+      "apply": false
+    },
+    {
+      "name": "R05-delta-v2-r05-importadores-consulta.patch",
+      "sha256": "a6aa8c2d1b451c41bd4f6dcd94a16a916044936688c1e6b68f226f5a43755373",
+      "pathCount": 89,
+      "apply": false
+    }
+  ],
+  "comparison": {
+    "paths": 97,
+    "sameContent": 79,
+    "diverged": 18,
+    "missing": 0,
+    "productionReplacements": 6
+  },
+  "sourceChanges": [
+    {
+      "path": "functions/r05/audit-page.js",
+      "beforeSha256": "2641e08905b5f71eb9969e57ada5e0dd9ea72e9033396a8b9c948fc5260eeae5",
+      "sha256": "66d30ab7583a18a8c34d55593a2c7e0fc7ebdeb6c5f34d05b5c3a997bded6475",
+      "syntax": "PASS",
+      "reason": "Use current guardedRead for release retirement lock as well as authority checks"
+    },
+    {
+      "path": "functions/r05/catalog-page.js",
+      "beforeSha256": "5c0ee8e08c4ed08daf039fe8c76b55c700042dc5711a6347e85a384d22fa47a5",
+      "sha256": "bd42c0f1495643284827fdd8c3552187ac8f2269b379886478672a0a265dd3f7",
+      "syntax": "PASS",
+      "reason": "Use current guardedRead for release retirement lock as well as authority checks"
+    },
+    {
+      "path": "functions/r05/group-page.js",
+      "beforeSha256": "88c067a137189a8201f3886cdc7642bf7c3977ac435fa6b1f2eb172079d1bf1b",
+      "sha256": "190b805aaeca4e702363e1184a2fc62db79c2bc8fa9e1d8ff5044410e9ed7d90",
+      "syntax": "PASS",
+      "reason": "Use current guardedRead for release retirement lock as well as authority checks"
+    },
+    {
+      "path": "functions/r05/subject-page.js",
+      "beforeSha256": "c5b361ccb1faf54372f17179bc410d2d90eb57d3d7a41ad4958c8b6b70bb4a49",
+      "sha256": "b6a3eb08cba662b2b5b60b8a60e1c4ee0abb754e7a7ec644a229acb7df02013d",
+      "syntax": "PASS",
+      "reason": "Use current guardedRead for release retirement lock as well as authority checks"
+    },
+    {
+      "path": "functions/r05/teacher-page.js",
+      "beforeSha256": "be2eea3a555269ebff0b77b54e75d53d09efae34913343b3c12961b56cc47de6",
+      "sha256": "40b6037c4d22ee2d91d2927cd5ee4a8869d9d176f82d5b1ac0e98282e170b604",
+      "syntax": "PASS",
+      "reason": "Use current guardedRead for release retirement lock as well as authority checks"
+    }
+  ],
+  "preservedPublishedSources": [
+    {
+      "path": "deployment/r04/firestore.rules",
+      "sha256": "ee328729fbcc78d550baab81ca449f31bdaf1e2555bdfa0d41f8f97910cd1ae8",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "firestore.rules",
+      "sha256": "bcdfb1f399fa9afe5cb1722f1317dae7090897c6931f64151ed431f08941868d",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "functions/cycles/catalog-operations.js",
+      "sha256": "85d5de06b2cee9758d8daf75f94c1bd068bd6c7f76c7762e5e2ed25213b96f02",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "functions/cycles/teacher-csv.js",
+      "sha256": "ed95946ff6b8013eaee3cb33338c4f29a4cf9485e55e245d8c2f361ed65a2586",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "src/app/core/data/c05-catalog.service.ts",
+      "sha256": "7408aaafa910022f5a0957575ddda40e2e95eea52fb893f489c1cb4b1ea6cda8",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "src/app/features/teachers/data/teachers.repository.ts",
+      "sha256": "d3623afba9c8c68b7dff970a94851354dc4ef83e96b4177c0bc38832b4bfcf43",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "src/app/features/teachers/pages/teachers-page.component.r04.html",
+      "sha256": "e8ec1889381f72abb20d2116944dd5cd5a0e518441d99dd1f3ecedb6db045dd1",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    },
+    {
+      "path": "src/app/features/teachers/pages/teachers-page.component.r04.ts",
+      "sha256": "894f99566e65320b56b477c094e99fe3561ec1a17ef16b5ae4282474ac85e004",
+      "source": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\outputs\\r04-retencion\\aplicacion-coordinada\\teacher-csv\\release.json"
+    }
+  ],
+  "bindings": [
+    {
+      "module": "Grupos",
+      "route": "grupos",
+      "page": "src/app/features/groups/pages/groups-page.component.r04.ts",
+      "query": "functions/r05/group-page.js",
+      "keep": "No cycle-level Eliminar button; existing management, forms and permissions",
+      "pending": "Integrate page/count/filter results and selectors; server reference checks for manual status changes"
+    },
+    {
+      "module": "Asignaturas",
+      "route": "asignaturas",
+      "page": "src/app/features/subjects/pages/subjects-page.component.r04.ts",
+      "query": "functions/r05/subject-page.js",
+      "keep": "Existing identifiers and status permissions",
+      "pending": "Classify automatic template references; index search/legacy fields without inventing dates; in-place pagination"
+    },
+    {
+      "module": "Docentes",
+      "route": "docentes",
+      "page": "src/app/features/teachers/pages/teachers-page.component.r04.ts",
+      "query": "functions/r05/teacher-page.js",
+      "keep": "responsable_docente, assignedIntakeIds, true creator, additive links, protected fields and existing Mis docentes",
+      "pending": "Adapt durable importer to teacher.importCsv semantics; mine/global server filters, metrics, report/selector consumers; authoritative inactivation dependencies"
+    },
+    {
+      "module": "Nomenclaturas",
+      "route": "nomenclaturas",
+      "page": "src/app/features/nomenclatures/pages/nomenclatures-page.component.r04.ts",
+      "query": "functions/r05/catalog-page.js",
+      "keep": "Existing form and program scope",
+      "pending": "Integrate verified operations and pagination; distinguish harmless updates from destructive reference changes"
+    },
+    {
+      "module": "Moodle",
+      "route": "moodle",
+      "page": "src/app/features/moodle/pages/moodle-page.component.r04.ts",
+      "query": "functions/r05/catalog-page.js",
+      "keep": "Exact generated CSV membership, 20-second confirmations, batch modal, removal of deleted/loaded rows from pending tracking",
+      "pending": "Integrate category/template page sources and reference classifier in existing tables; separate export/selection from visible page"
+    },
+    {
+      "module": "Bitácora",
+      "route": "bitacora",
+      "page": "src/app/features/audit/pages/audit-log-page.component.ts",
+      "query": "functions/r05/audit-page.js",
+      "keep": "Stored reasons, minimal events, 10-month retention, private recovery and no reconciliation view",
+      "pending": "Existing filter/search/summary semantics and related receipts on server; no full collection subscription or second tab"
+    },
+    {
+      "module": "Asignaciones",
+      "route": "asignaciones",
+      "page": "src/app/features/assignments/pages/assignments-page.component.ts",
+      "query": null,
+      "keep": "Dynamic operative/history window for Systems too; investigation global program query; accepted recovery, preparation modal and BFCache cleanup",
+      "pending": "Separate view, permission, persistence and export consumers; preserve R03 shared-group atomicity"
+    },
+    {
+      "module": "Solicitudes",
+      "route": "solicitudes",
+      "page": "src/app/features/requests/pages/requests-page.component.ts",
+      "query": null,
+      "keep": "Pending-request resolution, SPAI-only deletion choice, confirmation and previous state recovery",
+      "pending": "Separate responsibilities in original panel; invalidate outstanding reads on authorization change"
+    }
+  ],
+  "order": [
+    "Retain current R04 build replacements/routes and writers; use their exact sources as integration targets",
+    "C07: reconcile shared reference classifier and manual/import writers; retain current authority, cycle fence, minimal audit and receipts",
+    "C12: replace list providers inside original panels; separate selectors, metrics, export and editing from page data",
+    "Coordinate schemas, TypeScript, selected services, production Rules and indexes; check new batch formats against existing R04 inventory",
+    "Validate only changed paths with fictitious data and current production Angular build; no new screens or R04 acceptance reruns",
+    "Prepare a separate explicit deployment selection only after pending criteria pass; this artifact never authorizes deployment"
+  ],
+  "constraints": {
+    "noNewRoutes": true,
+    "noNewScreens": true,
+    "noNewAccesses": true,
+    "applyLegacyPatch": false,
+    "modifyR04Closure": false,
+    "repeatAcceptedR04Tests": false,
+    "deploy": false,
+    "enableWorkers": false,
+    "realDataWrites": false,
+    "touchPort4225": false
+  },
+  "validation": {
+    "syntaxFiles": 5,
+    "queryFenceCases": 35,
+    "result": "PASS",
+    "evidence": "fence-after.json",
+    "boundary": "Actual R05 factories and R04 guard with in-memory transaction double; no Firestore concurrency, index or production performance claim",
+    "angularBuild": "NOT_RUN: no Angular source/configuration changed"
+  },
+  "status": "PREPARATION_ONLY_C07_C12_REMAIN_OPEN",
+  "humanAcceptance": null
+}

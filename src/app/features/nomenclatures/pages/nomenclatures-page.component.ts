@@ -1,3 +1,4 @@
+import { parseCsvDocument, validateCsvStructure } from '../../../core/utils/csv';
 import { hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
@@ -8,11 +9,15 @@ import {
   NomenclatureStatus,
   NomenclaturesRepository,
   ProgramNomenclature,
+  CreateNomenclaturePayload,
 } from '../data/nomenclatures.repository';
-import { ProgramStatus, ProgramsRepository } from '../data/programs.repository';
+import { ProgramStatus, ProgramsRepository, UpsertProgramPayload } from '../data/programs.repository';
 import { AppUser, UsersRepository } from '../../users/data/users.repository';
 import { ConfirmationDialogService } from '../../../shared/confirmation/confirmation-dialog.service';
+import { c05Candidate } from '../../../core/data/c05-catalog.service';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
+import { R05ProgramOperationsService } from '../../../core/data/r05-program-operations.service';
+import { NomenclatureBatch, R05NomenclatureBatchService } from '../../../core/data/r05-nomenclature-batch.service';
 
 interface CoordinatorOption {
   label: string;
@@ -22,11 +27,16 @@ interface CoordinatorOption {
 interface CsvNomenclatureRow {
   abbreviation: string;
   programName: string;
+  programType: string;
   programStatus: ProgramStatus;
+  programStatusProvided: boolean;
   planName: string;
+  planNameProvided: boolean;
   status: NomenclatureStatus;
+  statusProvided: boolean;
   coordinator: string;
   notes: string;
+  notesProvided: boolean;
 }
 
 const DEFAULT_PLAN_NAME = 'Plan 2023-2026';
@@ -52,6 +62,8 @@ export class NomenclaturesPageComponent {
   private readonly userSessionService = inject(UserSessionService);
   private readonly confirmationDialogService = inject(ConfirmationDialogService);
   private readonly cyclesRepository = inject(CyclesRepository);
+  readonly programOperations = inject(R05ProgramOperationsService);
+  readonly nomenclatureBatch = inject(R05NomenclatureBatchService);
 
   readonly directoryReady = this.nomenclaturesRepository.ready;
   readonly directoryReadMessage = this.nomenclaturesRepository.readMessage;
@@ -105,9 +117,9 @@ export class NomenclaturesPageComponent {
   });
   readonly coordinatorsByProgramCode = computed(() => {
     const index = new Map<string, Map<string, string>>();
-    const addCoordinator = (programCode: string, coordinatorName: string) => {
-      const code = programCode.trim().toUpperCase();
-      const name = coordinatorName.trim();
+    const addCoordinator = (programCode: unknown, coordinatorName: unknown) => {
+      const code = String(programCode ?? '').trim().toUpperCase();
+      const name = String(coordinatorName ?? '').trim();
 
       if (!code || !name) {
         return;
@@ -291,19 +303,11 @@ export class NomenclaturesPageComponent {
       planCode: this.resolvePlanCode(payload.planCode, payload.abbreviation),
     };
 
-    try {
-      if (this.editingNomenclatureId) {
-        await this.nomenclaturesRepository.updateNomenclature(this.editingNomenclatureId, nomenclaturePayload);
-      } else {
-        await this.nomenclaturesRepository.createNomenclature(nomenclaturePayload);
-      }
-    } catch (error) {
-      this.saveError = `No se pudo guardar la nomenclatura. ${this.readFirebaseMessage(error)} ${this.currentAccessDiagnostic()}`;
-      return;
+    if (!this.programsRepository.ready() || !this.nomenclaturesRepository.ready()) {
+      this.saveError = 'Espera a que se verifiquen ambos catálogos.'; return;
     }
-
     try {
-      await this.programsRepository.upsertProgram({
+      const program = {
         code: programCode,
         name: payload.programName,
         academicArea: payload.academicArea || 'Pendiente de clasificar',
@@ -311,25 +315,78 @@ export class NomenclaturesPageComponent {
         modality: payload.modality || 'Escolarizada',
         coordinator: payload.coordinator,
         status: payload.programStatus,
-      });
+      };
+      const alias=this.editingNomenclatureId?this.nomenclatures().find(item=>item.id===this.editingNomenclatureId):undefined;
+      if(this.editingNomenclatureId&&!alias)throw Error('La nomenclatura ya no está disponible.');
+      await this.programOperations.execute('save',this.programCommand(program,nomenclaturePayload,alias));
       this.csvImportMessage = 'Catálogo guardado. Los permisos se revisan y confirman por Administración en Usuarios; el nombre del responsable no concede acceso.';
     } catch (error) {
-      this.csvImportMessage = `Nomenclatura guardada. No se pudo actualizar el programa o coordinador automaticamente: ${this.readFirebaseMessage(error)}`;
+      this.saveError = `No se pudo confirmar el catálogo. ${this.readFirebaseMessage(error)} ${this.currentAccessDiagnostic()}`;
+      return;
     }
 
     this.closeForm();
   }
 
-  toggleStatus(nomenclature: ProgramNomenclature): void {
+  async toggleStatus(nomenclature: ProgramNomenclature): Promise<void> {
     if (!this.canManageNomenclatures()) {
       return;
     }
 
-    this.nomenclaturesRepository.toggleStatus(nomenclature.id);
+    const program=this.programs().find(item=>item.code===nomenclature.programCode);
+    if(!program){this.csvImportErrors=['El programa asociado no está disponible.'];return;}
+    try{
+      await this.programOperations.execute('save',this.programCommand(program,{...nomenclature,status:nomenclature.status==='ACTIVA'?'INACTIVA':'ACTIVA'},nomenclature));
+      this.csvImportMessage='Estado de nomenclatura confirmado.';this.csvImportErrors=[];
+    }catch(error){this.csvImportErrors=[`No se pudo confirmar el estado. ${this.readFirebaseMessage(error)}`];}
+  }
+
+  private programCommand(program:UpsertProgramPayload,alias:CreateNomenclaturePayload,currentAlias?:ProgramNomenclature):Record<string,unknown>{
+    const currentProgram=this.programs().find(item=>item.code.trim().toUpperCase()===program.code.trim().toUpperCase());
+    return {program:{code:program.code,name:program.name,academicArea:program.academicArea,programType:program.programType,modality:program.modality,coordinator:program.coordinator,status:program.status},
+      nomenclature:{abbreviation:alias.abbreviation,programCode:alias.programCode,programName:alias.programName,planName:alias.planName,planCode:alias.planCode,status:alias.status,notes:alias.notes},
+      ...(currentProgram?{expectedProgram:currentProgram.updatedAt}:{}),
+      ...(currentAlias?{nomenclatureId:currentAlias.id,expectedNomenclature:currentAlias.updatedAt}:{})};
+  }
+
+  async retryProgramOperation():Promise<void>{
+    if(!this.programOperations.pending())return;
+    try{await this.programOperations.retry();}
+    catch(error){this.csvImportErrors=[`No se pudo aclarar el intento. ${this.readFirebaseMessage(error)}`];return;}
+    try{await Promise.all([this.programsRepository.refreshFromServer(),this.nomenclaturesRepository.refreshFromServer()]);
+      this.csvImportMessage='Operación confirmada y catálogos actualizados.';this.csvImportErrors=[];
+    }catch{this.csvImportErrors=['Operación confirmada; no se pudieron actualizar las consultas. Actualiza la vista y no repitas la operación.'];}
+  }
+
+  async resumeNomenclatureBatch(batchId:string):Promise<void>{
+    if(this.programOperations.pending()||this.programOperations.journalError()){
+      this.csvImportErrors=['Aclara primero el intento individual de catálogo.'];return;
+    }
+    try{this.reportNomenclatureBatch(await this.nomenclatureBatch.run(batchId));}
+    catch(error){this.csvImportErrors=[`No se pudo confirmar el avance. Consulta los lotes y reanuda el mismo folio. ${this.readFirebaseMessage(error)}`];}
+  }
+  refreshNomenclatureBatches():void{void this.nomenclatureBatch.refresh().catch(()=>undefined);}
+  nomenclatureBatchLabel(state:string):string{return ({VALIDANDO:'En validación',LISTO:'Validado',EJECUTANDO:'En proceso',COMPLETADO:'Completado',RECHAZADO:'Rechazado',DETENIDO:'Detenido'} as Record<string,string>)[state]||'Requiere revisión';}
+  private reportNomenclatureBatch(batch:NomenclatureBatch):void{
+    const confirmed=batch.results.map(item=>`${item.index+2} (${batch.rows[item.index]?.abbreviation||''})`);
+    const failed=batch.failure?`${batch.failure.index+2} (${batch.rows[batch.failure.index]?.abbreviation||''}): ${batch.failure.message}`:'';
+    if(batch.state==='COMPLETADO'){
+      this.csvImportErrors=[];this.csvImportMessage=`${batch.total} nomenclaturas procesadas: ${batch.results.filter(item=>item.result.created).length} creadas y ${batch.results.filter(item=>!item.result.created).length} actualizadas.`;
+    }else if(batch.state==='RECHAZADO'){
+      this.csvImportMessage='';this.csvImportErrors=[`Fila ${failed}. No se modificaron los catálogos.`];
+    }else if(batch.state==='DETENIDO'){
+      const remaining=batch.rows.slice(batch.next+1).map(row=>`${row.index+2} (${row.abbreviation})`);
+      this.csvImportMessage='';this.csvImportErrors=[`Importación detenida. Filas confirmadas: ${confirmed.join(', ')||'ninguna'}. Fila ${failed}. Filas no intentadas: ${remaining.join(', ')||'ninguna'}.`];
+    }
   }
 
   async deleteNomenclature(nomenclature: ProgramNomenclature): Promise<void> {
     if (!this.canManageNomenclatures()) {
+      return;
+    }
+    if(c05Candidate()){
+      await this.confirmationDialogService.alert({title:'Borrado no habilitado',
+        message:'La abreviatura puede estar enlazada a grupos. Usa Inactivar si corresponde; esta candidata no borra nomenclaturas.'});
       return;
     }
 
@@ -354,8 +411,9 @@ export class NomenclaturesPageComponent {
     }
   }
 
+  csvImportBusy = false;
   importCsv(event: Event): void {
-    if (!this.canManageNomenclatures()) {
+    if (this.csvImportBusy || !this.canManageNomenclatures()) {
       return;
     }
 
@@ -369,11 +427,18 @@ export class NomenclaturesPageComponent {
       return;
     }
 
+    this.csvImportBusy = true;
     const reader = new FileReader();
 
     reader.onload = async () => {
+      try {
       const content = String(reader.result ?? '');
-      const rows = this.parseCsvRows(content);
+      let rows: string[][];
+      try { rows = this.parseCsvRows(content); }
+      catch (error) {
+        this.csvImportErrors = [error instanceof Error ? error.message : 'El CSV no tiene formato válido.'];
+        input.value = ''; return;
+      }
       const parsedRows = this.parseCsvNomenclatures(rows);
 
       if (!parsedRows.length) {
@@ -382,50 +447,62 @@ export class NomenclaturesPageComponent {
         return;
       }
 
-      let createdCount = 0;
-      let updatedCount = 0;
+      if (!this.programsRepository.ready() || !this.nomenclaturesRepository.ready()) {
+        this.csvImportErrors = ['Espera a que se verifiquen programas y nomenclaturas antes de importar. No se realizó ninguna escritura.'];
+        input.value = ''; return;
+      }
+      const allowedTypes: Record<string, string> = { licenciatura: 'Licenciatura', maestria: 'Maestría', doctorado: 'Doctorado', especialidad: 'Especialidad', posgrado: 'Posgrado' };
+      const errors: string[] = [];
+      const plan = parsedRows.map((row, index) => {
+        const aliases = this.nomenclatures().filter(n => n.abbreviation.trim().toUpperCase() === row.abbreviation);
+        const code = (aliases[0]?.programCode || row.abbreviation).trim().toUpperCase();
+        const programs = this.programs().filter(program => program.code.trim().toUpperCase() === code);
+        const existing = programs[0];
+        const requested = row.programType ? allowedTypes[this.normalizeSearchValue(row.programType)] : '';
+        if (aliases.length > 1 || programs.length > 1 || aliases.length && (!aliases[0].programCode?.trim() || !existing))
+          errors.push(`Fila ${index + 2}: referencia de programa inexistente o ambigua.`);
+        if (row.programType && !requested) errors.push(`Fila ${index + 2}: tipo de programa no reconocido.`);
+        if (!existing && !requested) errors.push(`Fila ${index + 2}: indica tipo_programa para crear el programa.`);
+        if (existing && (!existing.programType || requested && this.normalizeSearchValue(existing.programType) !== this.normalizeSearchValue(requested)))
+          errors.push(`Fila ${index + 2}: el nivel institucional requiere revisión; no se sobrescribió.`);
+        const alias = aliases[0];
+        return { row, code, existing, alias, programType: existing?.programType || requested,
+          programStatus: row.programStatusProvided ? row.programStatus : existing?.status || row.programStatus,
+          nomenclatureStatus: row.statusProvided ? row.status : alias?.status || row.status,
+          coordinator: row.coordinator || existing?.coordinator || '',
+          planName: row.planNameProvided ? row.planName : alias?.planName || row.planName,
+          notes: row.notesProvided ? row.notes : alias?.notes || row.notes };
+      });
+      const targets = new Map<string, string>();
+      for (const item of plan) {
+        const value = JSON.stringify([item.row.programName, item.programStatus, item.coordinator]);
+        if (targets.has(item.code) && targets.get(item.code) !== value) errors.push(`El programa ${item.code} tiene datos contradictorios en el archivo.`);
+        targets.set(item.code, value);
+      }
+      if (errors.length) { this.csvImportErrors = errors; input.value = ''; return; }
 
+      const commands=plan.map(item=>this.programCommand({
+        code:item.code,name:item.row.programName,academicArea:item.existing?.academicArea || 'Pendiente de clasificar',
+        programType:item.programType,modality:item.existing?.modality || 'Escolarizada',coordinator:item.coordinator,status:item.programStatus,
+      },{abbreviation:item.row.abbreviation,programCode:item.code,programName:item.row.programName,planName:item.planName,
+        planCode:item.alias?.planCode || item.row.abbreviation,status:item.nomenclatureStatus,notes:item.notes},item.alias));
       try {
-        for (const row of parsedRows) {
-          const programCode = row.abbreviation;
-
-          await this.programsRepository.upsertProgram({
-            code: programCode,
-            name: row.programName,
-            academicArea: 'Pendiente de clasificar',
-            programType: 'Licenciatura',
-            modality: 'Escolarizada',
-            coordinator: row.coordinator,
-            status: row.programStatus,
-          });
-
-          const result = await this.nomenclaturesRepository.upsertNomenclature({
-            abbreviation: row.abbreviation,
-            programCode,
-            programName: row.programName,
-            planName: row.planName,
-            planCode: row.abbreviation,
-            status: row.status,
-            notes: row.notes,
-          });
-
-          if (result === 'created') {
-            createdCount++;
-          } else {
-            updatedCount++;
-          }
-        }
-
-        this.csvImportMessage = `${parsedRows.length} nomenclaturas procesadas: ${createdCount} creadas y ${updatedCount} actualizadas.`;
+        if(this.programOperations.pending()||this.programOperations.journalError())throw Error('Aclara primero el intento individual de catálogo.');
+        const batch=await this.nomenclatureBatch.begin(commands);
+        this.reportNomenclatureBatch(await this.nomenclatureBatch.run(batch.batchId));
       } catch (error) {
         this.csvImportMessage = '';
-        this.csvImportErrors = [`No se importo el CSV. ${this.readFirebaseMessage(error)}`];
+        this.csvImportErrors = [`No se pudo confirmar el avance. Consulta los lotes y reanuda el mismo folio. ${this.readFirebaseMessage(error)}`];
       }
       input.value = '';
+      } catch (error) {
+        this.csvImportErrors = [`No se pudo completar la importación. Verifica los catálogos antes de reintentar. ${this.readFirebaseMessage(error)}`];
+      } finally { this.csvImportBusy = false; input.value = ''; }
     };
 
     reader.onerror = () => {
       this.csvImportErrors = ['No se pudo leer el archivo CSV.'];
+      this.csvImportBusy = false;
       input.value = '';
     };
 
@@ -436,6 +513,7 @@ export class NomenclaturesPageComponent {
     const headers = [
       'abreviatura',
       'nombre_programa',
+      'tipo_programa',
       'estado_programa',
       'nombre_plan',
       'estado_abreviatura',
@@ -445,6 +523,7 @@ export class NomenclaturesPageComponent {
     const exampleRow = [
       'ADEM',
       'Administracion de Empresas',
+      'Licenciatura',
       'Activo',
       DEFAULT_PLAN_NAME,
       'ACTIVA',
@@ -479,7 +558,7 @@ export class NomenclaturesPageComponent {
       nomenclature.abbreviation,
       nomenclature.programCode,
     ]
-        .map((code) => code.trim().toUpperCase())
+        .map((code) => String(code ?? '').trim().toUpperCase())
         .filter(Boolean);
     const coordinatorNames = new Map<string, string>();
 
@@ -618,7 +697,7 @@ export class NomenclaturesPageComponent {
       const programName = this.getCsvValue(row, headerIndex, 'nombre_programa');
       const coordinator = this.getCsvValue(row, headerIndex, 'coordinador_responsable');
 
-      if (!abbreviation && !programName && !coordinator) {
+      if (!row.some(value => value.trim())) {
         return;
       }
 
@@ -637,15 +716,27 @@ export class NomenclaturesPageComponent {
         return;
       }
 
+      const programStatus = this.getCsvValue(row, headerIndex, 'estado_programa').toLowerCase();
+      const nomenclatureStatus = this.getCsvValue(row, headerIndex, 'estado_abreviatura').toLowerCase();
+      if (!['', 'activo', 'inactivo'].includes(programStatus) || !['', 'activa', 'inactiva'].includes(nomenclatureStatus)) {
+        errors.push(`Fila ${rowNumber}: estado de programa o nomenclatura no reconocido.`);
+        return;
+      }
+
       fileAbbreviations.add(abbreviation);
       validRows.push({
         abbreviation,
         programName,
+        programType: this.getCsvValue(row, headerIndex, 'tipo_programa'),
         programStatus: this.parseProgramStatus(this.getCsvValue(row, headerIndex, 'estado_programa')),
+        programStatusProvided: Boolean(programStatus),
         planName: this.getCsvValue(row, headerIndex, 'nombre_plan') || DEFAULT_PLAN_NAME,
+        planNameProvided: Boolean(this.getCsvValue(row, headerIndex, 'nombre_plan')),
         status: this.parseNomenclatureStatus(this.getCsvValue(row, headerIndex, 'estado_abreviatura')),
+        statusProvided: Boolean(nomenclatureStatus),
         coordinator,
         notes: this.getCsvValue(row, headerIndex, 'observaciones'),
+        notesProvided: Boolean(this.getCsvValue(row, headerIndex, 'observaciones')),
       });
     });
 
@@ -654,48 +745,12 @@ export class NomenclaturesPageComponent {
   }
 
   private parseCsvRows(content: string): string[][] {
-    const rows: string[][] = [];
-    let currentValue = '';
-    let currentRow: string[] = [];
-    let insideQuotes = false;
-
-    for (let index = 0; index < content.length; index++) {
-      const char = content[index];
-      const nextChar = content[index + 1];
-
-      if (char === '"' && insideQuotes && nextChar === '"') {
-        currentValue += '"';
-        index++;
-      } else if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === ',' && !insideQuotes) {
-        currentRow.push(currentValue.trim());
-        currentValue = '';
-      } else if ((char === '\n' || char === '\r') && !insideQuotes) {
-        if (char === '\r' && nextChar === '\n') {
-          index++;
-        }
-        currentRow.push(currentValue.trim());
-        if (currentRow.some((value) => value.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        currentValue = '';
-      } else {
-        currentValue += char;
-      }
-    }
-
-    currentRow.push(currentValue.trim());
-    if (currentRow.some((value) => value.length > 0)) {
-      rows.push(currentRow);
-    }
-
-    return rows;
+    const rows = parseCsvDocument(content); validateCsvStructure(rows, value => this.normalizeCsvHeader(value)); return rows;
   }
 
-  private escapeCsvValue(value: string): string {
-    return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  private escapeCsvValue(value: unknown): string {
+    const text=String(value ?? '');
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 
   private normalizeCsvHeader(header: string): string {
@@ -750,8 +805,8 @@ export class NomenclaturesPageComponent {
     return (planCode || abbreviation).trim().toUpperCase();
   }
 
-  private normalizeSearchValue(value: string): string {
-    return value
+  private normalizeSearchValue(value: unknown): string {
+    return String(value ?? '')
       .trim()
       .toLowerCase()
       .normalize('NFD')

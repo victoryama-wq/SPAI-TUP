@@ -1,0 +1,33 @@
+<section class="audit-shell">
+  <header class="audit-title-card"><span>Auditoría operativa</span><h2>Bitácora paginada</h2>
+    <p>Consulta eventos con fecha por módulo, acción, ciclo y periodo. Los resultados pueden cambiar entre páginas.</p>
+  </header>
+  <section class="audit-control-panel">
+    <form class="filters-grid" (ngSubmit)="apply()">
+      <label><span>Módulo exacto</span><input name="module" [(ngModel)]="module" placeholder="Todos los módulos" /></label>
+      <label><span>Acción exacta</span><input name="action" [(ngModel)]="action" placeholder="Todas las acciones" /></label>
+      <label><span>Ciclo exacto</span><input name="cycle" [(ngModel)]="cycle" placeholder="Todos los ciclos" /></label>
+      <label><span>Desde</span><input name="from" type="date" [(ngModel)]="from" /></label>
+      <label><span>Hasta</span><input name="to" type="date" [(ngModel)]="to" /></label>
+      <button type="submit" [disabled]="loading()">Aplicar filtros</button>
+    </form>
+  </section>
+  @if (loading()) { <p role="status">Consultando eventos autorizados…</p> }
+  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="retry()">Reintentar</button></p> }
+  @if (!loading() && !error()) {
+    <p>{{ total() }} eventos con fecha coinciden con esta consulta.</p>
+    <div class="audit-list">
+      @for (entry of rows(); track entry.id) {
+        <article class="audit-entry"><div class="entry-body">
+          <div class="entry-heading"><strong>{{ entry['module'] || 'Módulo no disponible' }} · {{ entry['action'] || 'Acción no disponible' }}</strong>
+            <time>{{ entry['createdAt'] }}</time></div>
+          <p>{{ entry['description'] || 'Movimiento registrado sin descripción.' }}</p>
+          <div class="entry-meta"><span>{{ entry['user'] || 'Usuario no identificado' }}</span><span>{{ entry['userRole'] }}</span>
+            <span>{{ entry['entity'] }} {{ entry['entityId'] }}</span></div>
+        </div></article>
+      } @empty { <div class="empty-state"><strong>Sin movimientos para estos filtros</strong></div> }
+    </div>
+    <div class="pagination-bar"><button type="button" [disabled]="page() <= 1" (click)="previous()">Anterior</button>
+      <span>Página {{ page() }}</span><button type="button" [disabled]="!next()" (click)="following()">Siguiente</button></div>
+  }
+</section>

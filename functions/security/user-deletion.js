@@ -1,12 +1,18 @@
 'use strict';
+const {guardedWrite}=require('../cycles/retirement-fence');
 const { createHash, createHmac, timingSafeEqual, randomUUID } = require('node:crypto');
 const P = require('./policy');
+const {scanTransaction}=require('../shared/transaction-scan');
 const COLLECTIONS = ['usuarios','roles_personalizados','delegaciones','asignaciones_roles','revisiones_roles','mapeos_permisos'];
 const stable = value => JSON.stringify(value, (_k,v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
 const hash = value => createHash('sha256').update(stable(value)).digest('hex');
 const emailOf = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 const validId = value => { P.assert(typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value),'Identificador inválido.','invalid-argument'); return value; };
-const publicResult = job => ({operationId:job.operationId,targetId:job.targetId,name:job.name,email:job.email,status:job.status,message:job.status==='COMPLETED' ? 'Baja completada. La cuenta de Authentication ya no existe.' : 'Acceso a SPAI bloqueado. La eliminación en Authentication sigue pendiente.',attempts:job.attempts,lastError:job.lastError ?? null});
+const publicResult = job => ({operationId:job.operationId,targetId:job.targetId,name:job.name,email:job.email,status:job.status,message:({
+  COMPLETED:'Baja completada. La cuenta de Authentication ya no existe.',
+  REQUIERE_CONCILIACION:'Acceso a SPAI bloqueado. Resultado de Authentication desconocido; no vuelvas a ejecutar la baja.',
+  FAILED_AUTH:'Acceso a SPAI bloqueado. La baja en Authentication no se completó.',
+}[job.status] || 'Acceso a SPAI bloqueado. La eliminación en Authentication sigue pendiente.'),attempts:job.attempts,lastError:job.lastError ?? null});
 
 function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKey}={}) {
   function key() { const value=typeof previewKey==='function'?previewKey():previewKey; P.assert(typeof value==='string' && value.length>=32,'La preparación de bajas no está configurada.','failed-precondition'); return value; }
@@ -23,8 +29,7 @@ function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKe
   async function administrator(tx, caller) { P.assert(caller?.uid,'Inicia sesión.','unauthenticated'); const snapshot=await tx.get(db.doc('usuarios/'+validId(caller.uid))); requireAdmin(snapshot.data()); return snapshot.data(); }
   async function boundedState(tx, caller) {
     const fence=db.doc('seguridad/control'); const lock=await tx.get(fence);
-    const snapshots=await Promise.all(COLLECTIONS.map(c=>tx.get(db.collection(c).limit(201))));
-    P.assert(snapshots.reduce((n,s)=>n+s.size,0)<=200,'Requiere migración administrativa por lotes: límite local de 200 documentos de seguridad.','resource-exhausted');
+    const snapshots=await Promise.all(COLLECTIONS.map(c=>scanTransaction(tx,db.collection(c))));
     const users=snapshots[0].docs.map(d=>({...d.data(),id:d.id}));
     const actor=users.find(u=>u.id===caller.uid);requireAdmin(actor);
     return {fence,lock,users,actor};
@@ -50,7 +55,7 @@ function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKe
   }
   async function prepare(caller,data) {
     const targetId=validId(data.targetId);
-    const initial=await db.runTransaction(async tx=>{const state=await boundedState(tx,caller);const target=targetFrom(state.users,targetId);return {target,actor:state.actor,users:state.users};});
+    const initial=await guardedWrite(db,async tx=>{const state=await boundedState(tx,caller);const target=targetFrom(state.users,targetId);return {target,actor:state.actor,users:state.users};});
     const identity=await authIdentity(initial.target);
     P.assert(!initial.users.some(u=>u.id===identity.uid && u.id!==initial.target.id && u.identityAliasOf!==initial.target.id),'El UID tiene otro perfil institucional; requiere revisión de identidad.','failed-precondition');
     const issued=nowMillis();const payload={version:1,operator:caller.uid,targetId,actorHash:hash(initial.actor),targetHash:hash(initial.target),identity,issuedAt:issued,expiresAt:issued+5*60000};
@@ -59,7 +64,7 @@ function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKe
   async function begin(caller,data) {
     const operationId=hash([validId(caller.uid),validId(data.operationId)]), op=db.doc('operaciones_baja/'+operationId);
     const requestHash=hash({token:data.token,reason:data.reason});
-    return db.runTransaction(async tx=>{
+    return guardedWrite(db,async tx=>{
       // An already committed operation is recoverable even when the six-collection bound is now exceeded.
       await administrator(tx,caller);const previous=await tx.get(op);
       if(previous.exists){P.assert(previous.data().requestHash===requestHash,'Identificador de reintento reutilizado con datos distintos.','already-exists');return operationId;}
@@ -91,10 +96,11 @@ function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKe
   }
   async function process(operationId, retryCaller = null) {
     const op=db.doc('operaciones_baja/'+operationId),attemptId=randomUUID();
-    const claimed=await db.runTransaction(async tx=>{
+    const claimed=await guardedWrite(db,async (tx,fence)=>{
       const retryProfile=retryCaller ? await administrator(tx,retryCaller) : null;
       const snap=await tx.get(op);P.assert(snap.exists,'Baja no encontrada.','not-found');const job=snap.data();
-      if(job.status==='COMPLETED'||job.leaseUntil>nowMillis())return {job,claimed:false};
+      if(fence&&job.status==='PENDING_AUTH'&&job.attempts>0&&job.lastError)return {job:{...job,status:'REQUIERE_CONCILIACION'},claimed:false};
+      if(['COMPLETED','FAILED_AUTH','REQUIERE_CONCILIACION'].includes(job.status)||job.leaseUntil>nowMillis()||fence&&job.status==='PROCESSING_AUTH')return {job,claimed:false};
       // Legacy pending jobs may recover only the snapshot already recorded at
       // initiation. Never infer a missing identity from today's user directory.
       const initial=job.actor ? null : (await tx.get(db.doc('bitacora/baja_'+operationId))).data();
@@ -104,23 +110,24 @@ function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKe
         : {kind:'SERVER',id:'user-deletion-worker'};
       const next={status:'PROCESSING_AUTH',leaseUntil:nowMillis()+30000,attemptId,actor,executor,attemptActorId:retryCaller?.uid??null,attempts:job.attempts+1};
       tx.update(op,next);tx.update(db.doc('bajas_usuarios/'+job.targetId),next);tx.update(db.doc('eventos_baja/'+operationId),next);
-      return {job:{...job,...next},claimed:true};
+      return {job:{...job,...next},claimed:true,protected:Boolean(fence)};
     });
     if(!claimed.claimed)return publicResult(claimed.job);
-    const job=claimed.job;let failure=null;
+    const job=claimed.job;let failure=null,mayHaveMutated=false;
     try {
       let existing;
       try {existing=await authAdmin.getUser(job.authIdentity.uid);}catch(e){if(e.code!=='auth/user-not-found')throw e;}
       if(existing){
         P.assert(emailOf(existing.email)===job.authIdentity.email && job.authIdentity.createdAt===existing.metadata.creationTime,'La identidad de Authentication cambió; requiere revisión.','failed-precondition');
+        mayHaveMutated=true;
         await authAdmin.revokeRefreshTokens(existing.uid);
         try {await authAdmin.deleteUser(existing.uid);} catch(e){if(e.code!=='auth/user-not-found')throw e;}
       }
       try {await authAdmin.getUser(job.authIdentity.uid);throw new Error('Authentication aún conserva la cuenta.');}catch(e){if(e.code!=='auth/user-not-found')throw e;}
     }catch(e){failure=String(e.code??'auth/processing-failed').slice(0,100);}
-    return db.runTransaction(async tx=>{
-      const snap=await tx.get(op),current=snap.data();if(current.attemptId!==attemptId)return publicResult(current);
-      const now=new Date(nowMillis()).toISOString(),patch={status:failure?'PENDING_AUTH':'COMPLETED',lastError:failure,leaseUntil:0,updatedAt:now,...(!failure?{completedAt:now,authResult:'CONFIRMED_ABSENT'}:{})};
+    return guardedWrite(db,async tx=>{
+      const snap=await tx.get(op),current=snap.data();if(current.status!=='PROCESSING_AUTH'||current.attemptId!==attemptId)return publicResult(current);
+      const now=new Date(nowMillis()).toISOString(),patch={status:failure?(claimed.protected?(mayHaveMutated?'REQUIERE_CONCILIACION':'FAILED_AUTH'):'PENDING_AUTH'):'COMPLETED',lastError:failure,leaseUntil:0,updatedAt:now,...(!failure?{completedAt:now,authResult:'CONFIRMED_ABSENT'}:{})};
       tx.update(op,patch);tx.update(db.doc('bajas_usuarios/'+job.targetId),patch);tx.update(db.doc('eventos_baja/'+operationId),patch);
       tx.create(db.doc('intentos_baja/'+attemptId),{operationId,actorId:job.actorId,actor:job.actor,executor:job.executor,attempt:current.attempts,status:patch.status,error:failure,processedAt:now});
       if(!failure)tx.create(db.doc('bitacora/baja_auth_'+operationId),{module:'Usuarios',action:'BAJA_AUTH_COMPLETADA',actorId:job.actorId,actor:job.actor,executor:job.executor,description:`Baja de ${job.name} (${job.email}) solicitada por ${job.actor.name || 'solicitante sin identidad legible registrada'}. Authentication: ausencia de la cuenta confirmada.`,targetName:job.name,targetEmail:job.email,entity:'usuarios',entityId:job.targetId,operationId,reason:job.reason,authResult:patch.authResult,createdAt:now,source:'SERVIDOR'});
@@ -134,10 +141,10 @@ function createUserDeletionService(db, authAdmin, {nowMillis=Date.now, previewKe
     if(data.action==='confirm')return {result:await process(await begin(caller,data))};
     if(data.action==='retry'){
       const operationId=validId(data.operationId);
-      await db.runTransaction(async tx=>{await administrator(tx,caller);const op=await tx.get(db.doc('operaciones_baja/'+operationId));P.assert(op.exists,'Baja no encontrada.','not-found');const tomb=await tx.get(db.doc('usuarios/'+op.data().targetId));P.assert(tomb.data()?.deletedAt && tomb.data().deletionOperationId===operationId,'La baja requiere revisión de integridad.','failed-precondition');});
+      await guardedWrite(db,async tx=>{await administrator(tx,caller);const op=await tx.get(db.doc('operaciones_baja/'+operationId));P.assert(op.exists,'Baja no encontrada.','not-found');const tomb=await tx.get(db.doc('usuarios/'+op.data().targetId));P.assert(tomb.data()?.deletedAt && tomb.data().deletionOperationId===operationId,'La baja requiere revisión de integridad.','failed-precondition');});
       return {result:await process(operationId,caller)};
     }
-    return db.runTransaction(async tx=>{await administrator(tx,caller);const jobs=await tx.get(db.collection('operaciones_baja').where('status','in',['PENDING_AUTH','PROCESSING_AUTH']).limit(201));P.assert(jobs.size<=200,'El seguimiento de bajas requiere consulta administrativa por lotes.','resource-exhausted');return {pending:jobs.docs.map(d=>publicResult(d.data()))};});
+    return guardedWrite(db,async tx=>{await administrator(tx,caller);const jobs=await scanTransaction(tx,db.collection('operaciones_baja').where('status','in',['PENDING_AUTH','PROCESSING_AUTH','REQUIERE_CONCILIACION','FAILED_AUTH']));return {pending:jobs.docs.map(d=>publicResult(d.data()))};});
   }
   return {execute};
 }

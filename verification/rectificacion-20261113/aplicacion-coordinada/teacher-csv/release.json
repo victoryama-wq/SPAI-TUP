@@ -1,0 +1,466 @@
+{
+  "version": "r04-csv-responsables-f08f5001b882",
+  "sha256": "f08f5001b8824cde5f034d9f1aeaf3ff66f0105c2689fed6857aeb700f8e96d7",
+  "preparedAt": "2026-11-17T18:36:19.349Z",
+  "published": true,
+  "files": [
+    {
+      "path": "deployment/r04/firestore.rules",
+      "beforeSha256": "a28333c63bf713536e59103274b9fc2eab91bc11dd782c33a5a55b7119ff6c43",
+      "sha256": "ee328729fbcc78d550baab81ca449f31bdaf1e2555bdfa0d41f8f97910cd1ae8"
+    },
+    {
+      "path": "firestore.rules",
+      "beforeSha256": "10211a9f795b9d019b19af091afbaab6de4c8182a0fd362f16ae30df5aaccdeb",
+      "sha256": "bcdfb1f399fa9afe5cb1722f1317dae7090897c6931f64151ed431f08941868d"
+    },
+    {
+      "path": "functions/cycles/catalog-operations.js",
+      "beforeSha256": "b915f61f527b4b035d99b01563b7e9935ad568d63d544f7c35894a9aff712d13",
+      "sha256": "85d5de06b2cee9758d8daf75f94c1bd068bd6c7f76c7762e5e2ed25213b96f02"
+    },
+    {
+      "path": "functions/cycles/teacher-csv.js",
+      "beforeSha256": null,
+      "sha256": "ed95946ff6b8013eaee3cb33338c4f29a4cf9485e55e245d8c2f361ed65a2586"
+    },
+    {
+      "path": "src/app/core/data/c05-catalog.service.ts",
+      "beforeSha256": "4d8923cd892c6a24e915ab02ceff8538892d2290c0ed6379c505ae692e1173e8",
+      "sha256": "7408aaafa910022f5a0957575ddda40e2e95eea52fb893f489c1cb4b1ea6cda8"
+    },
+    {
+      "path": "src/app/features/teachers/data/teachers.repository.ts",
+      "beforeSha256": "13f2ea813c057837919a07330a3773a079987096cc216cc2721cdd1fb1f53a63",
+      "sha256": "d3623afba9c8c68b7dff970a94851354dc4ef83e96b4177c0bc38832b4bfcf43"
+    },
+    {
+      "path": "src/app/features/teachers/pages/teachers-page.component.r04.html",
+      "beforeSha256": "781e5cd32bde4fa203a6e406ee6fd8b77edbfbd5b61cc90500e8c7c4fdacd951",
+      "sha256": "e8ec1889381f72abb20d2116944dd5cd5a0e518441d99dd1f3ecedb6db045dd1"
+    },
+    {
+      "path": "src/app/features/teachers/pages/teachers-page.component.r04.ts",
+      "beforeSha256": "539d28416a8608ae8bee2aaa7801176d13ec48220fe44f749935e77b987eae3c",
+      "sha256": "894f99566e65320b56b477c094e99fe3561ec1a17ef16b5ae4282474ac85e004"
+    }
+  ],
+  "assets": [
+    {
+      "path": "brand/moodle-flyer.svg",
+      "sha256": "858f948c62bbfb22a74a2b5d12a7ee0c832a4f031b8c53ad451a91af9f49141d",
+      "bytes": 2472048
+    },
+    {
+      "path": "brand/spai-title-logo.png",
+      "sha256": "722bf4340ec087237f5badbd94f00f6934346faa8a2fd175523bf19860ea9aed",
+      "bytes": 122667
+    },
+    {
+      "path": "brand/spai-title.css",
+      "sha256": "7fd3842dfa71405002a385a48e76f6e781f4ccf1d3a7438cbfdbabe2069d8330",
+      "bytes": 1493
+    },
+    {
+      "path": "brand/SPAItitulo.png",
+      "sha256": "1231e9663b7d66e57616b04828e86e939802a201fc2029f1485c15acb638d37c",
+      "bytes": 114890
+    },
+    {
+      "path": "brand/tup-button-logo.png",
+      "sha256": "533155a4c105c775390814dd815f004e822f92d5517da2746a6064710251b389",
+      "bytes": 3796
+    },
+    {
+      "path": "brand/tup-logo-full.png",
+      "sha256": "eccac2a3f07b0bdded859694aeb3caa139c836c0b4967b9e1fc5caf911cde7e8",
+      "bytes": 133480
+    },
+    {
+      "path": "brand/tup-logo.png",
+      "sha256": "e130e8c6e3e2aef841c46d8146636d7bda9021efbed0ba39c687fae827445107",
+      "bytes": 33279
+    },
+    {
+      "path": "brand/tup-mascot-login.png",
+      "sha256": "faa2a616ef40025e55921daacd73b5bf04a8037f4637738680e2fd2a2b4f816f",
+      "bytes": 1615628
+    },
+    {
+      "path": "brand/tup-mascot-pose-base.png",
+      "sha256": "faa2a616ef40025e55921daacd73b5bf04a8037f4637738680e2fd2a2b4f816f",
+      "bytes": 1615628
+    },
+    {
+      "path": "brand/tup-mascot-pose-presentando.png",
+      "sha256": "394e53395faac198a80edc0028377da5c0d0a499778dcf6e881dcc99473b3bee",
+      "bytes": 5123105
+    },
+    {
+      "path": "brand/tup-mascot-pose-saludo.png",
+      "sha256": "059ffc9d0eb398358cb30170eeb79478a672835fb5950ffe9e1f1b3ebf0d5a02",
+      "bytes": 5245211
+    },
+    {
+      "path": "brand/tup-mascot-pose-senalando.png",
+      "sha256": "81b18031a6ca9ad2d675d6a03c5a399f1c3592ef20b9c6812612b36e19ac1036",
+      "bytes": 4933305
+    },
+    {
+      "path": "brand/tup-playacar-logo.png",
+      "sha256": "971da52c36bfc84c0b4916b657e1fa8f8bd8f562a7c8302f79b45b6871026829",
+      "bytes": 10187
+    },
+    {
+      "path": "chunk-22S2DXON.js",
+      "sha256": "2a711848116882080eddc9f9e53b887f2d60e4583b5262c7e66f91b87a775ff7",
+      "bytes": 1475
+    },
+    {
+      "path": "chunk-2RH4YBKB.js",
+      "sha256": "adf2d9ff6461720ed4c2f14434d2fb3d3452ef1287bd735fb0bbc8434e4e42f5",
+      "bytes": 134174
+    },
+    {
+      "path": "chunk-33AOCYUJ.js",
+      "sha256": "fe3d4280787ac2de088b7c84aede87240a7300f9335fbf6286257b0ae5691428",
+      "bytes": 1333
+    },
+    {
+      "path": "chunk-43MG4APR.js",
+      "sha256": "4a6eaa38439697d872ba85a8151b1ae991ef19058666aeeacc81296a9c181712",
+      "bytes": 132519
+    },
+    {
+      "path": "chunk-6BCQEGRO.js",
+      "sha256": "e1c8b476aca237e601bb847f1d26f2beccfade2ecdbe7f586052fde3d0b792b1",
+      "bytes": 35905
+    },
+    {
+      "path": "chunk-6G7AT5S6.js",
+      "sha256": "a65aaf30fe7f307ccc65b6bcd7c732631a73014659c793b1d00a0ea62ccb21bb",
+      "bytes": 3733
+    },
+    {
+      "path": "chunk-7CSYT3EM.js",
+      "sha256": "b15d9afb8097cd3b32485597eef9756ffd12fd89ffef8dcd5b2f03782b35875b",
+      "bytes": 1818
+    },
+    {
+      "path": "chunk-AM5BMIC3.js",
+      "sha256": "6cc4cb8b45c0916487e5088ddd98709b504f4776d770575c0ef4b1c12f589127",
+      "bytes": 1701
+    },
+    {
+      "path": "chunk-AQNAPKHZ.js",
+      "sha256": "f9ab6b956d7ca1cbd06571a03ace8a8872c4e69f764b5effa367c82e6387d38d",
+      "bytes": 771
+    },
+    {
+      "path": "chunk-B4FUXGJE.js",
+      "sha256": "dc9997693d9ed4a058f208d9ed97a2fa30d5e3323fb9ff2b2dd42689704a8864",
+      "bytes": 1719
+    },
+    {
+      "path": "chunk-C4CLKBZ4.js",
+      "sha256": "638340edf77acb127d2662ebb62a52679b344e7f14bda8e94ff44b8632835e2f",
+      "bytes": 1495
+    },
+    {
+      "path": "chunk-C6MILOMJ.js",
+      "sha256": "d77bd56e3c0f8f2cc742f5965c570537b03d8df79139090a868efd4a05f0dc2e",
+      "bytes": 1102
+    },
+    {
+      "path": "chunk-C6YTHSTH.js",
+      "sha256": "0d298e0fcb25f386e72a9484210f46fa5b462288838ebbe2ffec8ebdd5be9fa0",
+      "bytes": 52364
+    },
+    {
+      "path": "chunk-DLX5JMFK.js",
+      "sha256": "d9057ffb5d323a3827d50608587dd35ded761de5cc5b3cbd714740f16639171c",
+      "bytes": 204402
+    },
+    {
+      "path": "chunk-F4P4WVFX.js",
+      "sha256": "c3917075544e39d5e36af9da30273c67b2270ae7d1c1c01e31589e1cdcb01f65",
+      "bytes": 117005
+    },
+    {
+      "path": "chunk-FYXWNHKP.js",
+      "sha256": "a1786e71b45259eef299daf38c1e7ab371b863f3177f5612d7ef8c256de4bb7a",
+      "bytes": 1200
+    },
+    {
+      "path": "chunk-GHAB5GW4.js",
+      "sha256": "a40600f47d7601aea60e2659eaa0687d88c5524d1c7bf0ea4086f4d42f243ba6",
+      "bytes": 11005
+    },
+    {
+      "path": "chunk-IBH2FPTR.js",
+      "sha256": "0b53b31b62dd2271e344f4659da84656c74307a939cb3456a57011f71e973a9c",
+      "bytes": 175
+    },
+    {
+      "path": "chunk-IGFECQAW.js",
+      "sha256": "13ed965cfb892cb88df6a2bbd5d65e1795e69e38281d2d3a4648e5032b2a1990",
+      "bytes": 46798
+    },
+    {
+      "path": "chunk-J33BCK4N.js",
+      "sha256": "d7397e56df77b88a965d9e5d15926e3f88a5dc3675e08ffb262fe8e0a2eb1cfc",
+      "bytes": 12679
+    },
+    {
+      "path": "chunk-KBXJMOAH.js",
+      "sha256": "f808b0402c869a6a19f9385b955de64ad9f3d43ad8ec9573cf75e61d12cca07f",
+      "bytes": 81844
+    },
+    {
+      "path": "chunk-KWT42AJV.js",
+      "sha256": "0d956eaf9de7ebaa493b3899ef68235a14bf285c78f4ba01ba95f4670af59df4",
+      "bytes": 66479
+    },
+    {
+      "path": "chunk-LYM2GUMJ.js",
+      "sha256": "1575dcc2af9afdf4794b196373925150f58cfb2d6d2d8d85b59bb67bbe6e9c07",
+      "bytes": 4142
+    },
+    {
+      "path": "chunk-MGMPUQQ2.js",
+      "sha256": "4a0818b6ddcb4569b5065756cb9a16c0f10a6a71fce42f2e264666cc2c435ff3",
+      "bytes": 2011
+    },
+    {
+      "path": "chunk-NBHGXGAX.js",
+      "sha256": "d7bd2dd154f7d4811aa9feb8329b4e678e025c53407a2fa609ff22ec583016ff",
+      "bytes": 157498
+    },
+    {
+      "path": "chunk-ODCJXEWI.js",
+      "sha256": "089dd847ab153ae526141e84d3c883c2b613d5db8c3cacf7068f3f109dd8f896",
+      "bytes": 244989
+    },
+    {
+      "path": "chunk-PBBV7HSM.js",
+      "sha256": "a604499ff7c7712565d80aa13167d45a77602ed524d14cb62e6347d304954428",
+      "bytes": 122910
+    },
+    {
+      "path": "chunk-PHW6CIDA.js",
+      "sha256": "4a6cb6a73f5fa5ad0f8910e7879a4636650e403754f94177ce485f0878c509d9",
+      "bytes": 75231
+    },
+    {
+      "path": "chunk-R2D4PF3B.js",
+      "sha256": "34387af17b6bb595008896079ee760b7d06ee328929a4b49908da0f8a2b41a20",
+      "bytes": 628
+    },
+    {
+      "path": "chunk-ROOZT2IU.js",
+      "sha256": "826ae3ae3602785276c82090742ff15000568899aefbbd40b6ba6014ba38b5ef",
+      "bytes": 3493
+    },
+    {
+      "path": "chunk-TR2O56GE.js",
+      "sha256": "e794d19abbf3ffa57df314a4cd20305b5aafe6d8779f82e3a194b6477535049b",
+      "bytes": 5184
+    },
+    {
+      "path": "chunk-VDF6UGUZ.js",
+      "sha256": "a09a2882234262a4dc54ddf96d455f691660fc7b910fb7578cb5a4aaa75711bf",
+      "bytes": 3873
+    },
+    {
+      "path": "chunk-WBOJCXRS.js",
+      "sha256": "36075c07d226c3ea54ccf39e01c82a8c55f8fc76317a0c9f08a1fe1fafbe6e57",
+      "bytes": 808
+    },
+    {
+      "path": "chunk-WIL7UKPV.js",
+      "sha256": "2aee4232057d73bf4887b3f657bf04bb391907817f268e8fff116b06ea49fba9",
+      "bytes": 103351
+    },
+    {
+      "path": "chunk-XGINHGM5.js",
+      "sha256": "7d0ee4277d618e7f705d930905d4f34eefa819010442bc4612bf4854f8b1edc0",
+      "bytes": 510079
+    },
+    {
+      "path": "chunk-XN4OYB7A.js",
+      "sha256": "8b406dec323f6769ebdbf3360773a25410293b10dfa07d0f0c7baa92b2d9c187",
+      "bytes": 7697
+    },
+    {
+      "path": "chunk-ZYSAV7K7.js",
+      "sha256": "8d732405881e65bcd67223f7447f116426776c613d5b7607e02762a4ac46ed2d",
+      "bytes": 6496
+    },
+    {
+      "path": "index.html",
+      "sha256": "4caaef3d6930c337444f4987f7f6eb1b09791f585993708280b36252dfe08dbb",
+      "bytes": 1735
+    },
+    {
+      "path": "main-76OHZREX.js",
+      "sha256": "d3fd2e5edcfaa60568e91d14c41c794d9157aec004f45368b84a73399d4ed363",
+      "bytes": 84208
+    },
+    {
+      "path": "media/SPAItitulo-YNCVQYMY.png",
+      "sha256": "1231e9663b7d66e57616b04828e86e939802a201fc2029f1485c15acb638d37c",
+      "bytes": 114890
+    },
+    {
+      "path": "polyfills-X37X42BT.js",
+      "sha256": "15c6f58707b9b19116fde3a3f6a0ce9cf83427d64a91e95cb91fe1056c3da616",
+      "bytes": 34585
+    },
+    {
+      "path": "styles-MMDKEZ5A.css",
+      "sha256": "18eaec68a3c7869709b0007da2c9c4b55b368dfc1bd96bb09805df1e03f72fdd",
+      "bytes": 1617
+    },
+    {
+      "path": "unified-lab.css",
+      "sha256": "0b194930b58be2d8345f88e706137123a215f096ee8a937a55f1618f059b4a35",
+      "bytes": 672
+    }
+  ],
+  "main": "main-76OHZREX.js",
+  "teacherAsset": "chunk-F4P4WVFX.js",
+  "buildPath": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\work\\teacher-csv\\build\\browser",
+  "applicationConfig": "C:\\Users\\Lizett Mendez\\Documents\\Codex\\2026-11-13\\contin-a-el-proyecto-spai-desde\\work\\teacher-csv\\firebase.apply.json",
+  "changedAssets": [
+    {
+      "path": "chunk-2RH4YBKB.js",
+      "sha256": "adf2d9ff6461720ed4c2f14434d2fb3d3452ef1287bd735fb0bbc8434e4e42f5",
+      "bytes": 134174
+    },
+    {
+      "path": "chunk-33AOCYUJ.js",
+      "sha256": "fe3d4280787ac2de088b7c84aede87240a7300f9335fbf6286257b0ae5691428",
+      "bytes": 1333
+    },
+    {
+      "path": "chunk-6BCQEGRO.js",
+      "sha256": "e1c8b476aca237e601bb847f1d26f2beccfade2ecdbe7f586052fde3d0b792b1",
+      "bytes": 35905
+    },
+    {
+      "path": "chunk-AM5BMIC3.js",
+      "sha256": "6cc4cb8b45c0916487e5088ddd98709b504f4776d770575c0ef4b1c12f589127",
+      "bytes": 1701
+    },
+    {
+      "path": "chunk-C6YTHSTH.js",
+      "sha256": "0d298e0fcb25f386e72a9484210f46fa5b462288838ebbe2ffec8ebdd5be9fa0",
+      "bytes": 52364
+    },
+    {
+      "path": "chunk-DLX5JMFK.js",
+      "sha256": "d9057ffb5d323a3827d50608587dd35ded761de5cc5b3cbd714740f16639171c",
+      "bytes": 204402
+    },
+    {
+      "path": "chunk-F4P4WVFX.js",
+      "sha256": "c3917075544e39d5e36af9da30273c67b2270ae7d1c1c01e31589e1cdcb01f65",
+      "bytes": 117005
+    },
+    {
+      "path": "chunk-KWT42AJV.js",
+      "sha256": "0d956eaf9de7ebaa493b3899ef68235a14bf285c78f4ba01ba95f4670af59df4",
+      "bytes": 66479
+    },
+    {
+      "path": "chunk-MGMPUQQ2.js",
+      "sha256": "4a0818b6ddcb4569b5065756cb9a16c0f10a6a71fce42f2e264666cc2c435ff3",
+      "bytes": 2011
+    },
+    {
+      "path": "chunk-ODCJXEWI.js",
+      "sha256": "089dd847ab153ae526141e84d3c883c2b613d5db8c3cacf7068f3f109dd8f896",
+      "bytes": 244989
+    },
+    {
+      "path": "chunk-PHW6CIDA.js",
+      "sha256": "4a6cb6a73f5fa5ad0f8910e7879a4636650e403754f94177ce485f0878c509d9",
+      "bytes": 75231
+    },
+    {
+      "path": "chunk-WIL7UKPV.js",
+      "sha256": "2aee4232057d73bf4887b3f657bf04bb391907817f268e8fff116b06ea49fba9",
+      "bytes": 103351
+    },
+    {
+      "path": "chunk-XN4OYB7A.js",
+      "sha256": "8b406dec323f6769ebdbf3360773a25410293b10dfa07d0f0c7baa92b2d9c187",
+      "bytes": 7697
+    },
+    {
+      "path": "index.html",
+      "sha256": "4caaef3d6930c337444f4987f7f6eb1b09791f585993708280b36252dfe08dbb",
+      "bytes": 1735
+    },
+    {
+      "path": "main-76OHZREX.js",
+      "sha256": "d3fd2e5edcfaa60568e91d14c41c794d9157aec004f45368b84a73399d4ed363",
+      "bytes": 84208
+    }
+  ],
+  "currentHosting": "sites/spai-6ef68/versions/8847363e798b48bc",
+  "currentFrontend": "r04-mis-docentes-ad8dbadf279c",
+  "functionBefore": {
+    "name": "projects/spai-6ef68/locations/us-central1/functions/c05CatalogOperation",
+    "updateTime": "2026-11-14T16:27:26.099097363Z",
+    "revision": "c05catalogoperation-00001-kuh",
+    "state": "ACTIVE"
+  },
+  "rulesBefore": "projects/spai-6ef68/rulesets/114878e9-7b9e-473c-9cf8-54a9c4ffb108",
+  "targets": [
+    "functions:c05CatalogOperation",
+    "firestore:rules",
+    "hosting:spai-6ef68/live"
+  ],
+  "functions": [
+    "c05CatalogOperation"
+  ],
+  "rulesChanged": true,
+  "profileDocumentsChanged": false,
+  "permissionChange": "Explicit CSV responsibility permits ALTA_DOCENTES ordinary editing of linked teacher only; identity/status/provenance/assignment permissions unchanged.",
+  "controlChanged": false,
+  "firestoreWrites": 0,
+  "port4225Accessed": false,
+  "validation": {
+    "angularProduction": "PASS",
+    "serverAndRulesCases": 8,
+    "browserCases": 5,
+    "networkCalls": 0,
+    "rulesScope": "Prepared deployment Rules in local emulator, not published",
+    "visualReview": "Original panel desktop and tablet with fictitious accounts/CSV",
+    "initialBundle": "805.45 kB / 750 kB existing warning",
+    "acceptedSuitesRepeated": false
+  },
+  "publicationAuthorization": "EXPLICIT_USER_APPROVAL",
+  "effectScope": "No CSV import or profile/data changes by Codex; only future user-confirmed CSV imports use new writer. No retrospective migration.",
+  "order": [
+    "Check current Hosting 8847363e798b48bc, c05 function revision and Rules; stop on unexpected drift",
+    "Publish only c05CatalogOperation with its changed dependency",
+    "Publish exact prepared Firestore Rules",
+    "Publish exact compatible frontend to live",
+    "Verify served artifacts and metadata; no real CSV/teacher edit by agent"
+  ],
+  "rollback": "Return Hosting 8847363e798b48bc and prior Rules/c05CatalogOperation from preserved preimages; keep all real records, responsibility links, receipts and original provenance. Prior UI/Rules will not provide linked Intake editing.",
+  "c04PriorHumanConfirmationPreserved": true,
+  "humanAcceptance": false,
+  "r04Closed": false,
+  "publishedAt": "2026-11-17T18:51:03.338Z",
+  "revision": "c05catalogoperation-00002-suz",
+  "build": "projects/498841496215/locations/us-central1/builds/b8a75a1b-92af-48e2-bb75-6f1514094121",
+  "hosting": "sites/spai-6ef68/versions/f53ca519c5c39ce2",
+  "rules": "projects/spai-6ef68/rulesets/c53dc7a0-8142-4bbc-a83b-2ab1bd6b817d",
+  "rulesSha256": "ee328729fbcc78d550baab81ca449f31bdaf1e2555bdfa0d41f8f97910cd1ae8",
+  "sourceGeneration": "1794941047337591",
+  "publication": "after-publication.json",
+  "authorization": "authorization.json"
+}

@@ -1,0 +1,4 @@
+[
+  {"uid":"r03-view","email":"r03.view@spai.invalid","name":"Consulta R03 DEMO","role":"Acceso personalizado","programs":["ADM"]},
+  {"uid":"r03-aux-granted","email":"r03.aux@spai.invalid","name":"Auxiliar delegado R03 DEMO","role":"Auxiliar de Sistemas","programs":["ADM"]}
+]

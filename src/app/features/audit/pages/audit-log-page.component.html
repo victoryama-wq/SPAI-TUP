@@ -4,6 +4,15 @@
       <span>Auditoria operativa</span>
       <h2>Bitacora del sistema</h2>
       <p>Consulta acciones, cambios y movimientos relevantes sin duplicar datos tecnicos.</p>
+      @if(canOpenRecovery()) {
+        <a class="recovery-link" [routerLink]="showRecovery() ? '/bitacora' : '/bitacora/recuperacion'" aria-controls="audit-content">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            @if (showRecovery()) { <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/> }
+            @else { <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/> }
+          </svg>
+          {{ showRecovery() ? 'Movimientos recientes' : 'Recuperación privada' }}
+        </a>
+      }
     </div>
 
     <div class="audit-summary-grid" aria-label="Resumen de bitacora">
@@ -26,12 +35,14 @@
     </div>
   </header>
 
-  @if (!ready()) {
+  <div id="audit-content">
+  @if (showRecovery()) {
+    <spai-assignment-recovery [embedded]="true" />
+  } @else if (!ready()) {
     <div class="error-banner" role="status" data-testid="audit-read-state">{{ readMessage() }}
       @if (readState() === 'error' || readState() === 'denied') { <button type="button" (click)="retry()">Reintentar consulta</button> }
     </div>
-  }
-  @if (ready()) {
+  } @else {
   <section class="audit-workspace">
     <main class="audit-main-panel">
       <section class="audit-control-panel">
@@ -117,11 +128,11 @@
               <time [attr.datetime]="entry.createdAt">{{ formatShortDate(entry.createdAt) }}</time>
             </div>
 
-            <p>{{ entry.description || 'Movimiento registrado sin descripcion.' }}</p>
+            <p>{{ entry.description || (entry.action === 'saveUser' ? 'Se guardó el perfil de usuario.' : 'Movimiento registrado sin descripcion.') }}</p>
             @if (cycleTransition(entry); as transition) { <p class="cycle-transition">{{ entry.cycle }} · {{ transition }}</p> }
-            @if (reopenReason(entry); as reason) {
+            @if (entryReason(entry); as reason) {
               <div class="reopen-reason">
-                <strong>Motivo de reapertura</strong>
+                <strong>{{ reasonTitle(entry) }}</strong>
                 <p>{{ reasonSummary(reason) }}</p>
                 @if (reason.length > 160) { <button type="button" class="reason-detail" (click)="showReason(entry, $event)" aria-haspopup="dialog">Ver detalle</button> }
               </div>
@@ -134,6 +145,9 @@
                 {{ entry.entity || 'Registro' }}<ng-container *ngIf="entry.entityId">: {{ entry.entityId }}</ng-container>
               </span>
             </div>
+            @if(canOpenEffectAudit() && entry.action === 'C05_CONCILIACION_EXTERNA') {
+              <spai-effect-audit-detail [eventId]="entry.id" />
+            }
 
             <details *ngIf="metadataPairs(entry).length">
               <summary>Ver detalles tecnicos</summary>
@@ -251,14 +265,15 @@
     </aside>
   </section>
   }
+  </div>
 </section>
 <dialog #reasonDialog class="reason-dialog" aria-labelledby="reopen-reason-title" (cancel)="closeReason($event)">
   @if (reasonEntry(); as entry) {
-    <header><div><span>Bitácora institucional</span><h2 id="reopen-reason-title" tabindex="-1" data-initial-focus>Motivo de reapertura</h2></div><button type="button" aria-label="Cerrar detalle" (click)="closeReason()">×</button></header>
+    <header><div><span>Bitácora institucional</span><h2 id="reopen-reason-title" tabindex="-1" data-initial-focus>{{ reasonTitle(entry) }}</h2></div><button type="button" aria-label="Cerrar detalle" (click)="closeReason()">×</button></header>
     <div class="reason-dialog-body">
       <p><strong>{{ entry.user || 'Usuario no identificado' }}</strong> · {{ formatDate(entry.createdAt) }}</p>
-      <p>{{ entry.cycle }} · {{ cycleTransition(entry) }}</p>
-      <p class="full-reason">{{ reopenReason(entry) }}</p>
+      @if(entry.cycle || cycleTransition(entry)){<p>{{ entry.cycle }} · {{ cycleTransition(entry) }}</p>}
+      <p class="full-reason">{{ entryReason(entry) }}</p>
     </div>
     <footer><button type="button" class="reason-detail" (click)="closeReason()">Cerrar</button></footer>
   }

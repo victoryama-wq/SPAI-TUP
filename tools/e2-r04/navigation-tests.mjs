@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
+import {resolve} from 'node:path';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import {chromium,expect as pwExpect} from '@playwright/test';
+import {root,config,localEnvironment} from '../local/config.mjs';
+if(config.firestore!==24080||process.env.SPAI_LOCAL_TEST_SLOT!=='r04-revision')throw Error('Sólo candidata R04 local.');
+Object.assign(process.env,localEnvironment());
+const origin='http://127.0.0.1:4217',version=await fetch(origin+'/demo-version.json').then(r=>r.json()),sha=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
+assert.equal(version.sha,sha);
+const require=createRequire(resolve(root,'functions/package.json')),admin=require('firebase-admin'),app=admin.initializeApp({projectId:'demo-spai-tup'},'r04-navigation'),db=app.firestore();
+assert.equal((await db.doc('demo_escenario/r04').get()).data().synthetic,true);
+async function digest(){const result={};for(const name of ['asignaciones','solicitudes_baja_r04']){const snap=await db.collection(name).get();result[name]=snap.docs.map(d=>({id:d.id,data:d.data()})).sort((a,b)=>a.id.localeCompare(b.id));}return createHash('sha256').update(JSON.stringify(result)).digest('hex');}
+const before=await digest(),folder=resolve(root,'docs/evidence/r04-vista-unificada',sha.slice(0,12));mkdirSync(folder,{recursive:true});
+const browser=await chromium.launch({channel:'msedge',headless:true}),contexts=[],results=[],blocked=[],expect=pwExpect.configure({timeout:20000});
+async function login(email,path){const context=await browser.newContext({viewport:{width:1600,height:1050}});contexts.push(context);await context.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='127.0.0.1'||![4217,24080,25099,21001,25199].includes(Number(u.port))){blocked.push(u.origin);return r.abort();}return r.continue();});const p=await context.newPage();await p.goto(origin);await p.getByLabel('Cuenta ficticia del emulador').selectOption(email);await p.getByRole('button',{name:'Ingresar a DEMO'}).click();await expect(p.locator('nav')).toBeVisible({timeout:60000});await p.goto(origin+path);return p;}
+async function test(id,fn){try{await fn();results.push({id,result:'PASS'});console.log('PASS '+id);}catch(e){results.push({id,result:'FAIL',error:e.message});console.error('FAIL '+id,e.message);}}
+let page;
+try{
+ page=await login('demo.sistemas@tecplayacar.edu.mx','/solicitudes');
+ await test('VISTA-INICIAL-SOLO-GENERALES',async()=>{await expect(page.getByRole('heading',{name:'Solicitudes a Sistemas',exact:true})).toBeVisible();await expect(page.locator('spai-r04-deletion-panel')).toHaveCount(0);await expect(page.getByRole('button',{name:'Seguimiento de bajas',exact:true})).toBeVisible();await expect(page.locator('.request-tracking-counts strong').first()).not.toHaveText('—');await page.locator('.main-system-requests').screenshot({path:resolve(folder,'solicitudes-generales.png')});});
+ await page.getByPlaceholder('Solicitante, ciclo o detalle').fill('filtro de revisión conservado');
+ await test('BOTON-A-LA-DERECHA-DE-TIPO',async()=>{const type=page.locator('.system-inline-filters label').filter({hasText:'Tipo'}).locator('select'),button=page.getByRole('button',{name:'Seguimiento de bajas',exact:true}),a=await type.boundingBox(),b=await button.boundingBox();assert.ok(a&&b);assert.ok(b.x>=a.x+a.width+8,'Debe estar a la derecha del selector Tipo');assert.ok(Math.abs(a.y+a.height-b.y-b.height)<=2,'Debe alinearse con el selector Tipo');await expect(page.locator('.system-inline-filters .deletion-view-switch')).toHaveCount(1);});
+ await test('ALTERNAR-SOLO-BAJAS',async()=>{await page.getByRole('button',{name:'Seguimiento de bajas',exact:true}).click();await expect(page.locator('.main-system-requests')).toHaveCount(0);await expect(page.locator('spai-r04-deletion-panel')).toHaveCount(1);await expect(page.getByRole('table',{name:'Solicitudes de baja En revisión'})).toBeVisible();await expect(page.getByRole('heading',{name:'Bajas de asignaciones',exact:true})).toBeVisible();await expect(page.locator('.r04-table-frame')).toHaveAttribute('aria-busy','false');await expect(page.locator('.r04-table-frame .moodle-id').first()).toBeVisible();await expect(page.locator('.r04-feedback.error')).toHaveCount(0);await page.locator('.r04-panel').screenshot({path:resolve(folder,'seguimiento-bajas.png')});});
+ await test('VOLVER-CONSERVA-FILTRO',async()=>{await page.getByRole('button',{name:'Solicitudes generales',exact:true}).press('Enter');await expect(page.locator('spai-r04-deletion-panel')).toHaveCount(0);await expect(page.getByPlaceholder('Solicitante, ciclo o detalle')).toHaveValue('filtro de revisión conservado');});
+ await test('ENLACE-SEGUIMIENTO-R03-VUELVE-GENERALES',async()=>{await page.getByRole('button',{name:'Seguimiento de bajas',exact:true}).click();await page.goto(origin+'/solicitudes?seguimiento=referencia-ficticia-de-navegacion');await expect(page.getByRole('heading',{name:'Solicitudes a Sistemas',exact:true})).toBeVisible();await expect(page.locator('spai-r04-deletion-panel')).toHaveCount(0);});
+ await test('COORDINACION-SIN-BANDEJA-SISTEMAS',async()=>{const coord=await login('demo.coordinacion.a@tecplayacar.edu.mx','/solicitudes');await expect(coord).toHaveURL(origin+'/');await expect(coord.locator('.main-system-requests')).toHaveCount(0);await expect(coord.getByRole('button',{name:'Solicitudes generales',exact:true})).toHaveCount(0);await expect(coord.locator('spai-r04-deletion-panel')).toHaveCount(1);});
+ await test('SIN-CAMBIOS-DE-DATOS-NI-TRAFICO-EXTERNO',async()=>{assert.equal(await digest(),before);assert.equal(blocked.length,0,JSON.stringify(blocked));});
+}finally{const after=await digest();for(const c of contexts)await c.close();await browser.close();await app.delete();writeFileSync(resolve(folder,'results.json'),JSON.stringify({sha,compilation:version.compilation,at:new Date().toISOString(),mode:'READ_ONLY_BUSINESS_DATA_BROWSER',results,beforeDigest:before,afterDigest:after,blocked},null,2));console.log(JSON.stringify({total:results.length,pass:results.filter(x=>x.result==='PASS').length}));process.exitCode=results.some(x=>x.result==='FAIL')?1:0;}

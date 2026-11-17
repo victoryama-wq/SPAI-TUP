@@ -1,6 +1,18 @@
-import { hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
+import {parseCsvDocument, validateCsvStructure} from '../../../core/utils/csv';
+import { randomId } from '../../../core/utils/random-id';
+import { PreparedTemplateCatalog, R05TemplateCatalogService } from '../../../core/data/r05-template-catalog.service';
+import { R05CategoryOperationsService } from '../../../core/data/r05-category-operations.service';
+import { CategoryBatch, R05CategoryBatchService } from '../../../core/data/r05-category-batch.service';
+import { R05TemplateOperationsService } from '../../../core/data/r05-template-operations.service';
+import {httpsCallable} from 'firebase/functions';
+import {FIREBASE_FUNCTIONS} from '../../../core/firebase/firebase.tokens';
+import {R03BatchService} from '../../../core/data/r03-batch.service';
+import {R03OperationNoticeComponent} from '../../../shared/r03-operation-notice.component';
+import {R04MoodleReconciliationService} from '../../../core/data/r04-moodle-reconciliation.service';
+import { canOpenSystemsInbox, hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { afterRenderEffect, ChangeDetectorRef, Component, computed, DestroyRef, ElementRef, inject, NgZone, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -8,6 +20,9 @@ import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AcademicAssignment, AssignmentStatus, AssignmentsRepository } from '../../assignments/data/assignments.repository';
 import { CyclesRepository } from '../../cycles/data/cycles.repository';
 import { NomenclaturesRepository } from '../../nomenclatures/data/nomenclatures.repository';
+import { MoodleIdFollowUpTarget } from '../../system-requests/data/moodle-id-follow-up.service';
+import { MoodleIdFollowUpDialogComponent, MoodleIdFollowUpOutcome } from '../../system-requests/ui/moodle-id-follow-up-dialog.component';
+import { MoodleLoadDeclarationComponent, MoodleLoadRow, MoodleLoadChoice, MoodleLoadOption } from './moodle-load-declaration.component';
 import {
   MoodleCatalogStatus,
   MoodleCategoriesRepository,
@@ -16,7 +31,6 @@ import {
 } from '../data/moodle-categories.repository';
 import {
   MoodleCourseTemplate,
-  MoodleTemplatesRepository,
   UpsertMoodleCourseTemplatePayload,
 } from '../data/moodle-templates.repository';
 
@@ -43,6 +57,19 @@ const HEALTH_SECTION_01_SHARED_TEMPLATE_BY_SUBJECT: Record<string, string> = {
 const DEFAULT_TEMPLATE_BY_MODE: Partial<Record<MoodleBatchMode, string>> = {
   Escolarizado: 'CURSO_DEMO_ESCOLARIZADO',
 };
+
+const MOODLE_PENDING_FIELD_LABELS = new Map([
+  ['moodleId', 'ID Moodle por actualizar'],
+  ['studentEnrollments', 'Matrícula pendiente'],
+  ['teacherMoodleUser', 'Docente pendiente de actualizar'],
+  ['teacherName', 'Docente pendiente de actualizar'],
+  ['group', 'Grupo base pendiente de actualizar'],
+  ['program', 'Programa pendiente de actualizar'],
+  ['sharedGroups', 'Grupos compartidos pendientes de actualizar'],
+  ['sharedPrograms', 'Programas compartidos pendientes de actualizar'],
+]);
+
+type MoodlePendingDetail = { label: string; note?: string; followUp?: MoodleIdFollowUpTarget };
 
 interface CategoryFormState {
   categoryNumber: string;
@@ -93,48 +120,93 @@ const CATEGORY_PROGRAM_ALIASES: Record<string, string> = {
 
 @Component({
   selector: 'spai-moodle-page',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, R03OperationNoticeComponent, MoodleIdFollowUpDialogComponent, MoodleLoadDeclarationComponent],
   providers: [
     AssignmentsRepository,
     MoodleCategoriesRepository,
-    MoodleTemplatesRepository,
     NomenclaturesRepository,
   ],
   templateUrl: './moodle-page.component.html',
   styleUrl: './moodle-page.component.css',
 })
 export class MoodlePageComponent {
+  readonly refreshR03Query=()=>this.assignmentsRepository.refreshFromServer();
+  readonly operations=inject(R03OperationsService);
+  readonly batch=inject(R03BatchService);
+  readonly categoryOperations=inject(R05CategoryOperationsService);
+  readonly categoryBatch=inject(R05CategoryBatchService);
+  readonly templateOperations=inject(R05TemplateOperationsService);
+  categoryImportBusy = false;
+  readonly loadDeclarationRows = signal<MoodleLoadRow[] | null>(null);
+  loadDeclarationBusy = false;
+  private loadDeclarationGeneration = 0;
+  private loadDeclarationAssignments: AcademicAssignment[] = [];
+  private loadDeclarationOwner: unknown = null;
+  private loadDeclarationCycle = '';
+  private readonly r04Functions=inject(FIREBASE_FUNCTIONS);
+  readonly restoration=inject(R04MoodleReconciliationService);
+  private readonly restoredCourseDialog=viewChild<ElementRef<HTMLDialogElement>>('restoredCourseDialog');
+  private readonly pendingChangesDialog=viewChild<ElementRef<HTMLDialogElement>>('pendingChangesDialog');
+  private readonly moodleUpdateDialog=viewChild<ElementRef<HTMLDialogElement>>('moodleUpdateDialog');
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly zone = inject(NgZone);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  pendingChanges:{subjectName:string;moodleId:string;details:MoodlePendingDetail[]}|null=null;
+  readonly selectedIdFollowUp = signal<MoodleIdFollowUpTarget | null>(null);
+  restoredCourse:AcademicAssignment|null=null;
+  restoredCourseReference='';
+  restoredCourseReason='';
+  restoredCourseConfirmed=false;
+  restoredCourseUpdateConfirmed=false;
+  restoredCourseError='';
+  readonly restoredCourseStage = signal<'idle' | 'reconciling' | 'updating'>('idle');
+  readonly restorationFlowBusy = computed(() => this.restoredCourseStage() !== 'idle' || this.restoration.busy());
+  readonly restorationNotice=signal('');
+  readonly restorationReadFailed=signal(false);
+  reconciliation:AcademicAssignment|null=null;
+  reconciliationReason='';
+  reconciliationError='';
+  reconciliationBusy=false;
   private readonly assignmentsRepository = inject(AssignmentsRepository);
   private readonly categoriesRepository = inject(MoodleCategoriesRepository);
   private readonly cyclesRepository = inject(CyclesRepository);
   private readonly nomenclaturesRepository = inject(NomenclaturesRepository);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  private readonly templatesRepository = inject(MoodleTemplatesRepository);
+  private readonly templateCatalogService = inject(R05TemplateCatalogService);
   private readonly userSessionService = inject(UserSessionService);
 
   readonly assignments = this.assignmentsRepository.assignments;
   readonly categories = this.categoriesRepository.categories;
   readonly nomenclatures = this.nomenclaturesRepository.nomenclatures;
-  readonly templates = this.templatesRepository.templates;
+  readonly templates = this.templateCatalogService.templates;
   readonly categoriesReadError = this.categoriesRepository.categoriesReadError;
-  readonly templatesReadError = this.templatesRepository.templatesReadError;
+  readonly templatesReadError = this.templateCatalogService.readError;
   readonly categoriesReady = this.categoriesRepository.ready;
-  readonly templatesReady = this.templatesRepository.ready;
+  readonly templatesReady = this.templateCatalogService.ready;
   readonly categoriesReadState = this.categoriesRepository.readState;
-  readonly templatesReadState = this.templatesRepository.readState;
+  readonly templatesReadState = this.templateCatalogService.readState;
   readonly categoriesReadMessage = this.categoriesRepository.readMessage;
-  readonly templatesReadMessage = this.templatesRepository.readMessage;
+  readonly templatesReadMessage = this.templateCatalogService.readMessage;
   readonly assignmentsReady = this.assignmentsRepository.ready;
   readonly assignmentsReadMessage = this.assignmentsRepository.readMessage;
   retryCategories(): void { void this.categoriesRepository.refreshFromServer().catch(() => undefined); }
-  retryTemplates(): void { void this.templatesRepository.refreshFromServer().catch(() => undefined); }
+  retryTemplates(): void { void this.templateCatalogService.refreshFromServer().catch(() => undefined); }
   readonly canManageCategories = computed(() => this.categoriesReady() && hasAccess(this.session()?.appUser, 'moodle', true) && hasCapability(this.session()?.appUser, 'MANAGE_MOODLE_TEMPLATES'));
   readonly canManageTemplates = computed(() => this.templatesReady() && hasAccess(this.session()?.appUser, 'moodle', true) && hasCapability(this.session()?.appUser, 'MANAGE_MOODLE_TEMPLATES'));
   readonly canExportBatch = computed(() => hasAccess(this.session()?.appUser, 'moodle') && hasAccess(this.session()?.appUser, 'asignaciones') && this.assignmentsReady() && this.categoriesReady() && this.templatesReady());
   readonly canConfirmBatch = computed(() => this.canExportBatch() && hasAccess(this.session()?.appUser, 'asignaciones', true) && hasAccess(this.session()?.appUser, 'moodle', true) && hasCapability(this.session()?.appUser, 'CONFIRM_MOODLE_UPDATE'));
+  readonly canReconcileRestoration = computed(() => this.assignmentsReady() && hasAccess(this.session()?.appUser,'moodle')
+    && hasAccess(this.session()?.appUser,'asignaciones') && hasCapability(this.session()?.appUser,'RECONCILE_RESTORED_MOODLE_COURSE'));
   readonly activeCycle = this.cyclesRepository.activeCycle;
   readonly session = this.userSessionService.session;
+  readonly canViewIdFollowUp = computed(() => canOpenSystemsInbox(this.session()?.appUser));
+  readonly idFollowUpIsCurrent = computed(() => {
+    const target = this.selectedIdFollowUp(), cycle = this.activeCycle();
+    if (!target || !cycle || cycle.code !== target.cycle || !['Captura', 'Captura cerrada'].includes(cycle.status) || !this.assignmentsReady()) return false;
+    const current = this.assignments().find(item => item.id === target.assignmentId)?.moodleIdFollowUp;
+    return current?.requestId === target.requestId && current.version === target.version;
+  });
 
   readonly selectedAssignments = signal<string[]>([]);
   private readonly tabParams = toSignal(this.route.queryParamMap, {
@@ -150,6 +222,12 @@ export class MoodlePageComponent {
   csvMessage = '';
   csvMessageType: 'success' | 'error' = 'success';
   templateCsvPreview: TemplateCsvPreviewRow[] = [];
+  preparedTemplateCatalog: PreparedTemplateCatalog | null = null;
+  private preparedTemplateCatalogExpectedVersion: string | null = null;
+  private pendingTemplateOperationId: string | null = null;
+  templateCsvErrors: PreparedTemplateCatalog['rows'] = [];
+  templateCsvBusy = false;
+  private templateCsvGeneration = 0;
   readonly batchSearch = signal('');
   readonly batchStatus = signal<AssignmentStatus | 'TODOS'>('TODOS');
   readonly activeBatchMode = signal<MoodleBatchMode>('Escolarizado');
@@ -388,7 +466,7 @@ export class MoodlePageComponent {
   readonly selectedMoodleAssignments = computed(() => {
     const selectedIds = new Set(this.selectedAssignments());
 
-    return this.moodleAssignments().filter((assignment) => selectedIds.has(assignment.id));
+    return this.moodleAssignments().filter((assignment) => selectedIds.has(assignment.id)&&!assignment.moodleRetirement?.requiresReconciliation);
   });
 
   readonly selectedMoodleAssignmentCount = computed(() => this.selectedMoodleAssignments().length);
@@ -761,6 +839,10 @@ export class MoodlePageComponent {
       this.showMessage('No tienes permisos para administrar plantillas Moodle.', 'error');
       return;
     }
+    if (this.templateCatalogService.versioned()) {
+      this.showMessage('El catálogo activo se administra por versiones. Carga un CSV completo para preparar su reemplazo.', 'error');
+      return;
+    }
 
     if (!this.templateForm.templateCourse.trim() || !this.templateForm.modality.trim()) {
       this.showMessage('Captura nombre corto Moodle y tipo de plantilla.', 'error');
@@ -780,15 +862,16 @@ export class MoodlePageComponent {
     }
 
     try {
-      await this.templatesRepository.upsertTemplate({
-        ...this.templateForm,
+      const current=this.editingTemplateId?this.templates().find(template=>template.id===this.editingTemplateId):undefined;
+      if(this.editingTemplateId&&!current)throw Error('La plantilla ya no está disponible. Actualiza el catálogo.');
+      await this.templateOperations.save({
+        ...(current?{id:current.id,expectedUpdatedAt:current.updatedAt}:{}),
+        templateCourse:this.templateForm.templateCourse,
         name: this.templateForm.templateCourse,
         modality: this.normalizeTemplateType(this.templateForm.modality),
         programCode: this.isProgramTemplate(this.templateForm.modality) ? programCode : '',
-        createdBy: actor.uid,
-        createdByName: actor.name,
-        createdByRole: actor.role,
-      }, this.editingTemplateId);
+        status:this.templateForm.status,
+      });
       this.closeModal();
       this.showMessage('Plantilla de curso guardada correctamente.', 'success');
     } catch (error) {
@@ -802,12 +885,39 @@ export class MoodlePageComponent {
       this.showMessage('No tienes permisos para eliminar categorias Moodle.', 'error');
       return;
     }
-
     try {
-      await this.categoriesRepository.deleteCategory(category.id);
+      await this.categoriesRepository.deleteCategory(category);
       this.showMessage('Categoria Moodle eliminada correctamente.', 'success');
     } catch (error) {
       this.showMessage(`No se pudo eliminar la categoria. ${this.errorMessage(error)}`, 'error');
+    }
+  }
+
+  async retryCategoryOperation(): Promise<void> {
+    if (!this.categoryOperations.pending()) return;
+    try {
+      await this.categoryOperations.retry();
+    } catch (error) { this.showMessage(`No se pudo aclarar la operación de categoría. ${this.errorMessage(error)}`, 'error'); return; }
+    try { await this.categoriesRepository.refreshFromServer(); this.showMessage('Operación de categoría confirmada y catálogo actualizado.', 'success'); }
+    catch { this.showMessage('Operación confirmada; no se pudo actualizar la consulta. Actualiza la vista y no repitas la operación.', 'error'); }
+  }
+
+  categoryBatchLabel(state:string):string{return ({VALIDANDO:'En validación',LISTO:'Validado',EJECUTANDO:'En proceso',COMPLETADO:'Completado',RECHAZADO:'Rechazado',DETENIDO:'Detenido'} as Record<string,string>)[state]||'Requiere revisión';}
+  refreshCategoryBatches():void{void this.categoryBatch.refresh().catch(()=>undefined);}
+  async resumeCategoryBatch(batchId:string):Promise<void>{
+    if(this.categoryOperations.pending()||this.categoryOperations.journalError()){
+      this.showCsvMessage('Aclara primero el intento individual de categoría.','error');return;
+    }
+    try{this.reportCategoryBatch(await this.categoryBatch.run(batchId));}
+    catch(error){this.showCsvMessage(`No se pudo confirmar el avance. Consulta los lotes y reanuda el mismo folio. ${this.errorMessage(error)}`,'error');}
+  }
+  private reportCategoryBatch(batch:CategoryBatch):void{
+    const confirmed=batch.results.map(item=>batch.rows[item.index]?.rowNumber).filter((value):value is number=>value!==undefined);
+    if(batch.state==='COMPLETADO')this.showCsvMessage(`Se cargaron ${batch.total} categoria(s) Moodle. Filas confirmadas: ${confirmed.join(', ')}.`, 'success');
+    else if(batch.state==='RECHAZADO'&&batch.failure)this.showCsvMessage(`Fila ${batch.rows[batch.failure.index].rowNumber}: ${batch.failure.message}. No se modificaron las categorías.`, 'error');
+    else if(batch.state==='DETENIDO'&&batch.failure){
+      const pending=batch.rows.slice(batch.next+1).map(row=>row.rowNumber);
+      this.showCsvMessage(`Importación detenida. Filas confirmadas: ${confirmed.join(', ')||'ninguna'}. Fila ${batch.rows[batch.failure.index].rowNumber}: ${batch.failure.message}. Filas no intentadas: ${pending.join(', ')||'ninguna'}.`, 'error');
     }
   }
 
@@ -817,13 +927,19 @@ export class MoodlePageComponent {
       this.showMessage('No tienes permisos para eliminar plantillas Moodle.', 'error');
       return;
     }
-
-    try {
-      await this.templatesRepository.deleteTemplate(template.id);
-      this.showMessage('Plantilla de curso eliminada correctamente.', 'success');
-    } catch (error) {
-      this.showMessage(`No se pudo eliminar la plantilla. ${this.errorMessage(error)}`, 'error');
+    if (this.templateCatalogService.versioned()) {
+      this.showMessage('El catálogo activo se conserva por versión. Prepara un catálogo nuevo sin esta plantilla.', 'error');
+      return;
     }
+    this.showMessage(`El retiro físico de ${template.templateCourse} no está habilitado en esta etapa. Usa la edición controlada cuando corresponda.`, 'error');
+  }
+
+  async retryTemplateOperation():Promise<void>{
+    if(!this.templateOperations.pending())return;
+    try{await this.templateOperations.retry();}
+    catch(error){this.showMessage(`No se pudo aclarar el intento de plantilla. ${this.errorMessage(error)}`,'error');return;}
+    try{await this.templateCatalogService.refreshFromServer();this.showMessage('Operación de plantilla confirmada y catálogo actualizado.','success');}
+    catch{this.showMessage('Operación confirmada; no se pudo actualizar la consulta. Actualiza la vista y no repitas la operación.','error');}
   }
 
   importCategoriesCsv(event: Event): void {
@@ -837,6 +953,9 @@ export class MoodlePageComponent {
 
     void this.readCsvFile(file)
       .then((rows) => this.saveCategoryRows(rows))
+      .catch((error) => {
+        this.showCsvMessage(`No se pudo leer el CSV. ${this.errorMessage(error)}`, 'error');
+      })
       .finally(() => {
         input.value = '';
       });
@@ -877,9 +996,17 @@ export class MoodlePageComponent {
       return;
     }
 
+    const generation = ++this.templateCsvGeneration;
+    this.templateCsvPreview = [];
+    this.preparedTemplateCatalog = null;
+    this.preparedTemplateCatalogExpectedVersion = null;
+    this.pendingTemplateOperationId = null;
+    this.templateCsvErrors = [];
+
     void this.readCsvFile(file)
-      .then((rows) => this.prepareTemplateCsvPreview(rows))
+      .then((rows) => { if (generation === this.templateCsvGeneration) this.prepareTemplateCsvPreview(rows); })
       .catch((error) => {
+        if (generation !== this.templateCsvGeneration) return;
         this.templateCsvPreview = [];
         this.showCsvMessage(`No se pudo leer el CSV. ${this.errorMessage(error)}`, 'error');
       })
@@ -889,7 +1016,12 @@ export class MoodlePageComponent {
   }
 
   cancelTemplateCsvPreview(): void {
+    this.templateCsvGeneration++;
     this.templateCsvPreview = [];
+    this.preparedTemplateCatalog = null;
+    this.preparedTemplateCatalogExpectedVersion = null;
+    this.pendingTemplateOperationId = null;
+    this.templateCsvErrors = [];
     this.csvMessage = '';
   }
 
@@ -898,26 +1030,54 @@ export class MoodlePageComponent {
   }
 
   async confirmTemplateCsvImport(): Promise<void> {
-    if (!this.canManageTemplates()) return;
+    if (!this.canManageTemplates() || this.templateCsvBusy) return;
     if (!this.templateCsvPreview.length) {
       return;
     }
 
-    const payloads = this.templateCsvPreview.map(({ rowNumber: _rowNumber, ...payload }) => payload);
-
+    const generation = this.templateCsvGeneration;
+    const activating = this.preparedTemplateCatalog !== null;
+    this.templateCsvBusy = true;
     try {
-      await this.templatesRepository.importTemplates(payloads);
-      const firstTemplateType = payloads[0]?.modality;
-
-      if (firstTemplateType) {
-        this.activeTemplateType.set(this.templateTypeLabel(firstTemplateType));
+      if (!this.preparedTemplateCatalog) {
+        const expectedVersion = this.templateCatalogService.activeVersionId();
+        this.templateCsvErrors = [];
+        this.pendingTemplateOperationId ??= randomId();
+        const prepared = await this.templateCatalogService.prepare(this.templateCsvPreview.map(({ createdBy: _createdBy, createdByName: _createdByName, createdByRole: _createdByRole, ...payload }) => payload), this.pendingTemplateOperationId);
+        if (generation !== this.templateCsvGeneration) return;
+        if (prepared.state !== 'PREPARADO') {
+          this.pendingTemplateOperationId = null;
+          this.templateCsvErrors = prepared.rows.filter(row => row.errors.length);
+          this.showCsvMessage(`El lote tiene ${prepared.errorCount} fila(s) con error. Corrige el CSV antes de reemplazar el catálogo.`, 'error');
+          return;
+        }
+        await this.templateCatalogService.verify(prepared.lotId);
+        if (generation !== this.templateCsvGeneration) return;
+        this.preparedTemplateCatalog = prepared;
+        this.preparedTemplateCatalogExpectedVersion = expectedVersion;
+        this.showCsvMessage(`Lote verificado: ${prepared.rowCount} plantilla(s). Confirma el reemplazo del catálogo activo.`, 'success');
+        return;
       }
 
+      await this.templateCatalogService.activate(this.preparedTemplateCatalog.lotId, this.preparedTemplateCatalogExpectedVersion);
+      if (generation !== this.templateCsvGeneration) return;
+      const firstTemplateType = this.templateCsvPreview[0]?.modality;
+      if (firstTemplateType) this.activeTemplateType.set(this.templateTypeLabel(firstTemplateType));
       this.templateCurrentPage.set(1);
       this.templateCsvPreview = [];
-      this.showCsvMessage(`Se cargaron ${payloads.length} plantilla(s) Moodle.`, 'success');
+      this.preparedTemplateCatalog = null;
+      this.preparedTemplateCatalogExpectedVersion = null;
+      this.pendingTemplateOperationId = null;
+      this.showCsvMessage('Catálogo de plantillas reemplazado de forma atómica.', 'success');
     } catch (error) {
-      this.showCsvMessage(`No se pudo cargar el CSV. ${this.errorMessage(error)}`, 'error');
+      if (generation === this.templateCsvGeneration) {
+        this.preparedTemplateCatalog = null;
+        this.preparedTemplateCatalogExpectedVersion = null;
+        if (activating) this.pendingTemplateOperationId = null;
+        this.showCsvMessage(`No se pudo cargar el CSV. ${this.errorMessage(error)}`, 'error');
+      }
+    } finally {
+      this.templateCsvBusy = false;
     }
   }
 
@@ -947,7 +1107,7 @@ export class MoodlePageComponent {
 
     const assignment = this.moodleAssignments().find((item) => item.id === assignmentId);
 
-    if (!assignment) {
+    if (!assignment || assignment.moodleRetirement?.requiresReconciliation) {
       this.showMessage('No se encontro la asignacion seleccionada.', 'error');
       return;
     }
@@ -960,7 +1120,7 @@ export class MoodlePageComponent {
   }
 
   async toggleVisibleAssignments(): Promise<void> {
-    const visibleAssignments = this.moodleAssignments();
+    const visibleAssignments = this.moodleAssignments().filter(a=>!a.moodleRetirement?.requiresReconciliation);
     const visibleIds = visibleAssignments.map((assignment) => assignment.id);
     const current = this.selectedAssignments();
     const hasAllVisible = visibleIds.every((id) => current.includes(id));
@@ -975,9 +1135,32 @@ export class MoodlePageComponent {
     this.selectedAssignments.set(Array.from(new Set([...current, ...selectedIds])));
   }
 
-  exportSelectedCsv(): void {
+  private exportContextStillCurrent(selected = false): () => boolean {
+    const owner = this.session();
+    const cycle = this.activeCycleCode();
+    const templateVersion = this.templateCatalogService.activeVersionId();
+    const templates = this.templates();
+    const categories = this.categories();
+    const ids = selected ? [...this.selectedAssignments()].sort().join('\u001f') : null;
+    return () => {
+      if (this.destroyRef.destroyed) return false;
+      if (owner !== this.session() || cycle !== this.activeCycleCode() || !this.canExportBatch()
+        || templateVersion !== this.templateCatalogService.activeVersionId() || templates !== this.templates() || categories !== this.categories()
+        || (ids !== null && ids !== [...this.selectedAssignments()].sort().join('\u001f'))) {
+        this.showMessage('No se generó el archivo: cambió la sesión, el ciclo o la selección. Revisa los datos y vuelve a solicitarlo.', 'error');
+        return false;
+      }
+      return true;
+    };
+  }
+
+  async exportSelectedCsv(): Promise<void> {
     if (!this.canExportBatch()) return;
-    const selectedRows = this.selectedMoodleAssignments();
+    const current = this.exportContextStillCurrent(true);
+    let selectedRows = this.selectedMoodleAssignments();
+    try{const response=await httpsCallable<unknown,{rows:AcademicAssignment[]}>(this.r04Functions,'r04ExportCheck',{timeout:15000})({ids:selectedRows.map(x=>x.id),cycle:this.activeCycleCode()});selectedRows=response.data.rows;}
+    catch(e){this.showMessage('No se generó el CSV: '+String((e as Error).message),'error');return;}
+    if (!current()) return;
 
     if (!selectedRows.length) {
       this.showMessage('Selecciona al menos una asignacion para generar el CSV.', 'error');
@@ -1010,12 +1193,88 @@ export class MoodlePageComponent {
       .map((row) => row.map((value) => this.escapeCsvValue(value)).join(','))
       .join('\n');
 
+    // Keep the exact request for a possible lost response; never create a
+    // second preparation merely because the first response was interrupted.
+    const uid = this.session()?.authUid;
+    if (!uid) { this.showMessage('No se pudo verificar la sesión para preparar el CSV.', 'error'); return; }
+    const storageKey = `spai-r05-template-export-${uid}`;
+    const selection = selectedRows.map(row => row.id).sort();
+    const cycle = this.activeCycleCode();
+    const version = this.templateCatalogService.activeVersionId();
+    type ExportRequest = { operationId: string; cycle: string; activeVersionId: string | null;
+      items: Array<{ assignmentId: string; revision: number; templateId: string; templateCourse: string; templateName: string }> };
+    type PendingExport = { uid: string; selection: string[]; csv: string; request: ExportRequest };
+    let pending: PendingExport;
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) {
+        pending = JSON.parse(saved) as PendingExport;
+        if (pending.uid !== uid || pending.request?.cycle !== cycle || pending.request.activeVersionId !== version
+          || JSON.stringify(pending.selection) !== JSON.stringify(selection) || pending.csv !== csvContent) {
+          try {
+            const cancelled = await httpsCallable<{ action: string; operationId: string }, { state: string; operationId: string }>(
+              this.r04Functions, 'r05TemplateExport', { timeout: 30000 })({ action: 'cancel', operationId: pending.request.operationId });
+            if (!['CANCELADO', 'LISTO'].includes(cancelled.data.state) || cancelled.data.operationId !== pending.request.operationId) throw new Error('Sin confirmación.');
+            sessionStorage.removeItem(storageKey);
+            this.showMessage('Se aclaró la preparación anterior. Vuelve a solicitar el CSV con la selección actual.', 'error');
+          } catch {
+            this.showMessage('No se pudo aclarar la preparación anterior. Reintenta antes de iniciar otra exportación.', 'error');
+          }
+          return;
+        }
+      } else {
+        const request: ExportRequest = { operationId: randomId(), cycle, activeVersionId: version,
+          items: selectedRows.map(assignment => {
+            const template = this.templateForAssignment(assignment)!;
+            return { assignmentId: assignment.id, revision: assignment.revision ?? 0, templateId: template.id,
+              templateCourse: template.templateCourse, templateName: template.name };
+          }) };
+        pending = { uid, selection, csv: csvContent, request };
+        sessionStorage.setItem(storageKey, JSON.stringify(pending));
+      }
+    } catch {
+      this.showMessage('No se pudo conservar el intento de exportación en esta pestaña. No se generó el CSV.', 'error');
+      return;
+    }
+    try {
+      const response = await httpsCallable<ExportRequest, { state: string; operationId: string; rowCount: number }>(
+        this.r04Functions, 'r05TemplateExport', { timeout: 120000 })(pending.request);
+      if (response.data.state !== 'LISTO' || response.data.operationId !== pending.request.operationId
+        || response.data.rowCount !== selectedRows.length) throw new Error('La preparación no quedó confirmada.');
+      sessionStorage.removeItem(storageKey);
+    } catch (error) {
+      const code = String((error as { code?: string }).code || '');
+      if (code && !/unavailable|deadline|internal|network|unknown/.test(code)) {
+        try {
+          const cancelled = await httpsCallable<{ action: string; operationId: string }, { state: string; operationId: string }>(
+            this.r04Functions, 'r05TemplateExport', { timeout: 30000 })({ action: 'cancel', operationId: pending.request.operationId });
+          if (['CANCELADO', 'LISTO'].includes(cancelled.data.state) && cancelled.data.operationId === pending.request.operationId) {
+            sessionStorage.removeItem(storageKey);
+          }
+        } catch { /* conserva el identificador hasta aclarar el intento */ }
+      }
+      this.showMessage('No se generó el CSV. La preparación puede requerir revisión; reintenta la misma selección si el resultado es incierto. '
+        + this.errorMessage(error), 'error');
+      return;
+    }
+    if (!current()) return;
+    if (selectedRows.some((assignment, index) => {
+      const template = this.templateForAssignment(assignment);
+      return template?.id !== pending.request.items[index].templateId
+        || template?.templateCourse !== pending.request.items[index].templateCourse
+        || template?.name !== pending.request.items[index].templateName
+        || this.categoryForAssignment(assignment)?.categoryNumber !== csvRows[index + 1][2];
+    })) {
+      this.showMessage('No se generó el CSV: cambió una plantilla o categoría durante la preparación. Revísalas y vuelve a solicitarlo.', 'error');
+      return;
+    }
     this.downloadTextFile(`\uFEFF${csvContent}\n`, `moodle-cursos-${this.activeCycleCode()}.csv`, 'text/csv;charset=utf-8;');
     this.showMessage('CSV Moodle generado correctamente.', 'success');
   }
 
   async exportGroupEnrollmentCsv(): Promise<void> {
     if (!this.canExportBatch()) return;
+    const current = this.exportContextStillCurrent();
     let loadedRows: AcademicAssignment[];
 
     try {
@@ -1025,6 +1284,7 @@ export class MoodlePageComponent {
       return;
     }
 
+    if (!current()) return;
     if (!loadedRows.length) {
       this.showMessage('No hay asignaciones cargadas en Moodle para generar matriculacion por grupo.', 'error');
       return;
@@ -1032,14 +1292,14 @@ export class MoodlePageComponent {
 
     const enrollmentRows = new Map<string, string[]>();
 
-    loadedRows.forEach((assignment) => {
+    try { loadedRows.forEach((assignment) => {
       const courseShortname = this.moodleShortname(assignment);
 
       this.moodleGroupEnrollmentTargets(assignment).forEach((target) => {
         const row = [courseShortname, 'cohort', target, 'student'];
         enrollmentRows.set(row.join('\u001f'), row);
       });
-    });
+    }); } catch (error) { this.showMessage(`No se generó el CSV de grupos: ${this.errorMessage(error)}`, 'error'); return; }
 
     const csvRows = [
       ['shortname', 'enrolment_1', 'enrolment_1_cohortidnumber', 'enrolment_1_role'],
@@ -1061,6 +1321,7 @@ export class MoodlePageComponent {
 
   async exportSelectedGroupEnrollmentCsv(): Promise<void> {
     if (!this.canExportBatch()) return;
+    const current = this.exportContextStillCurrent(true);
     const selectedIds = new Set(this.selectedAssignments());
 
     if (!selectedIds.size) {
@@ -1077,6 +1338,7 @@ export class MoodlePageComponent {
       return;
     }
 
+    if (!current()) return;
     const selectedRows = loadedRows.filter((assignment) => selectedIds.has(assignment.id));
 
     if (!selectedRows.length) {
@@ -1086,14 +1348,14 @@ export class MoodlePageComponent {
 
     const enrollmentRows = new Map<string, string[]>();
 
-    selectedRows.forEach((assignment) => {
+    try { selectedRows.forEach((assignment) => {
       const courseShortname = this.moodleShortname(assignment);
 
       this.moodleGroupEnrollmentTargets(assignment).forEach((target) => {
         const row = [courseShortname, 'cohort', target, 'student'];
         enrollmentRows.set(row.join('\u001f'), row);
       });
-    });
+    }); } catch (error) { this.showMessage(`No se generó el CSV de grupos: ${this.errorMessage(error)}`, 'error'); return; }
 
     const csvRows = [
       ['shortname', 'enrolment_1', 'enrolment_1_cohortidnumber', 'enrolment_1_role'],
@@ -1115,6 +1377,7 @@ export class MoodlePageComponent {
 
   async exportStudentEnrollmentCsv(scope: 'all' | 'recent' = 'all'): Promise<void> {
     if (!this.canExportBatch()) return;
+    const current = this.exportContextStillCurrent();
     let loadedRows: AcademicAssignment[];
 
     try {
@@ -1129,6 +1392,7 @@ export class MoodlePageComponent {
       return;
     }
 
+    if (!current()) return;
     const assignmentsToExport = scope === 'recent'
       ? loadedRows.filter((assignment) => this.wasUpdatedInLast24Hours(assignment))
       : loadedRows;
@@ -1178,6 +1442,204 @@ export class MoodlePageComponent {
     this.showMessage(message, 'success');
   }
 
+  constructor(){
+    afterRenderEffect(()=>{
+      if(this.loadDeclarationRows() && !this.loadDeclarationBusy
+        && (this.loadDeclarationOwner!==this.session() || this.loadDeclarationCycle!==this.activeCycleCode())) this.closeLoadDeclaration();
+      for(const ref of [this.restoredCourseDialog(),this.pendingChangesDialog(),this.moodleUpdateDialog()]){
+        const dialog=ref?.nativeElement;
+        if(dialog&&!dialog.open)dialog.showModal();
+      }
+    });
+  }
+
+  openPendingChanges(assignment:AcademicAssignment):void{
+    const details:MoodlePendingDetail[]=[];
+    const idFollowUp=assignment.moodleIdFollowUp;
+    if(assignment.moodleRetirement?.requiresReconciliation){
+      details.push({label:'Conciliación tras restaurar',note:'Debe registrarse antes de poder exportar esta asignación.'});
+    }
+    if(idFollowUp){
+      details.push({label:idFollowUp.kind==='REVISION'?'ID Moodle en revisión':'ID Moodle por actualizar',
+        note:'El cambio de ID se atiende en su propia solicitud.',
+        followUp:{requestId:idFollowUp.requestId,assignmentId:assignment.id,version:idFollowUp.version,cycle:assignment.cycle}});
+    }
+    if(assignment.estadoConciliacionMoodle==='PENDIENTE_ACTUALIZACION_MOODLE'){
+      const fields=assignment.camposPendientesMoodle??[];
+      const labels=new Set<string>();
+      let unclassified=Boolean(idFollowUp?.unclassifiedPending)||(!fields.length&&idFollowUp?.kind!=='ACTUALIZACION');
+      for(const field of fields){
+        if(field==='moodleId'&&idFollowUp)continue;
+        const label=MOODLE_PENDING_FIELD_LABELS.get(field);
+        if(label)labels.add(label);else unclassified=true;
+      }
+      for(const label of labels)details.push({label});
+      if(unclassified)details.push({label:'Actualización pendiente',note:'SPAI no tiene un desglose completo de los campos.'});
+    }
+    if(details.length)this.pendingChanges={subjectName:assignment.subjectName,moodleId:assignment.moodleId,details};
+  }
+  closePendingChanges(event?:Event):void{
+    event?.preventDefault();
+    if (this.selectedIdFollowUp()) return;
+    this.pendingChangesDialog()?.nativeElement.close();
+    this.pendingChanges=null;
+  }
+
+  openIdFollowUp(target: MoodleIdFollowUpTarget): void {
+    if (this.canViewIdFollowUp()) this.selectedIdFollowUp.set(target);
+  }
+
+  async finishIdFollowUp(outcome: MoodleIdFollowUpOutcome): Promise<void> {
+    this.selectedIdFollowUp.set(null);
+    if (outcome === 'dismissed') return;
+    this.closePendingChanges();
+    if (outcome === 'confirmed') {
+      this.showMessage('Solicitud de ID atendida. No se confirmaron la matrícula ni otros cambios.', 'success');
+      await this.refreshAssignmentsAfterStatusUpdate();
+    } else {
+      this.showMessage('El resultado de la solicitud de ID aún no está confirmado. Consulta el recibo de la operación.', 'error');
+    }
+  }
+
+  openRestoredCourse(assignment:AcademicAssignment):void{
+    if(!this.canReconcileRestoration()||this.restorationFlowBusy()||this.restoration.unknown()||!assignment.moodleRetirement?.requiresReconciliation)return;
+    this.restoredCourse={...assignment};
+    this.restoredCourseReference='';this.restoredCourseReason='';this.restoredCourseConfirmed=false;
+    this.restoredCourseUpdateConfirmed=false;this.restoredCourseError='';
+  }
+
+  hasPendingMoodleUpdate(item: AcademicAssignment): boolean {
+    const followUp = item.moodleIdFollowUp;
+    return item.estadoConciliacionMoodle === 'PENDIENTE_ACTUALIZACION_MOODLE'
+      && (followUp?.kind !== 'ACTUALIZACION' || !!followUp.unclassifiedPending
+        || (item.camposPendientesMoodle ?? []).some(field => field !== 'moodleId'));
+  }
+
+  restorationUpdateLabels(item: AcademicAssignment): string[] {
+    const cycle = this.activeCycle(), user = this.session()?.appUser;
+    const followUp = item.moodleIdFollowUp, fields = item.camposPendientesMoodle ?? [];
+    if (!this.canConfirmBatch() || !cycle || cycle.code !== item.cycle || !['Captura', 'Captura cerrada'].includes(cycle.status)
+      || !['CARGADO_MOODLE', 'VALIDADO'].includes(item.status) || item.pendingDeletionRequestId
+      || !this.hasPendingMoodleUpdate(item) || !Number.isSafeInteger(item.versionConciliacionMoodle)
+      || followUp?.unclassifiedPending || fields.some(field => !MOODLE_PENDING_FIELD_LABELS.has(field))
+      || (fields.includes('moodleId') && followUp?.kind !== 'ACTUALIZACION')) return [];
+    if (user?.baseRole === 'ADMIN_OPERATIVO' && !user.scope?.fields.some(field => field === '*' || field === 'status')) return [];
+    return [...new Set(fields.filter(field => field !== 'moodleId').map(field => MOODLE_PENDING_FIELD_LABELS.get(field)!))];
+  }
+
+  restoredCourseUpdateReasonLength(): number {
+    return this.restoredCourseReason.normalize('NFKC').trim().replace(/\s+/g, ' ').length;
+  }
+
+  canSaveRestoredCourse(item: AcademicAssignment): boolean {
+    return this.canReconcileRestoration() && !this.restorationFlowBusy() && !this.restoration.unknown()
+      && this.restoredCourseConfirmed && !!this.restoredCourseReference.trim() && this.restoredCourseReason.trim().length >= 4
+      && (!this.restoredCourseUpdateConfirmed || (this.canSendRestorationUpdate(item) && this.restoredCourseUpdateReasonLength() >= 4
+        && this.restoredCourseUpdateReasonLength() <= 1000));
+  }
+
+  private canSendRestorationUpdate(item: AcademicAssignment): boolean {
+    return this.restorationUpdateLabels(item).length > 0 && !this.operations.unknown() && !this.operations.submitting();
+  }
+
+  closeRestoredCourse(event?:Event):void{
+    event?.preventDefault();
+    if(!this.restorationFlowBusy())this.dismissRestoredCourse();
+  }
+
+  private dismissRestoredCourse(): void {
+    this.restoredCourseDialog()?.nativeElement.close();
+    this.restoredCourse=null;
+  }
+
+  async confirmRestoredCourse(): Promise<void> {
+    const item = this.restoredCourse, uid = this.session()?.authUid;
+    if (!item || !uid || !this.canSaveRestoredCourse(item)) return;
+    const alsoUpdate = this.restoredCourseUpdateConfirmed, reason = this.restoredCourseReason;
+    const expectedRevision = item.revision ?? 0;
+    this.restoredCourseError = '';
+    this.restorationReadFailed.set(false);
+    this.restoredCourseStage.set('reconciling');
+    try {
+      const receipt = await this.restoration.confirm(item.id, expectedRevision, item.moodleId, this.restoredCourseReference, reason, true);
+      if (this.destroyRef.destroyed || this.session()?.authUid !== uid) return;
+      if (!receipt) {
+        if (this.restoration.unknown()) {
+          this.dismissRestoredCourse();
+          this.restorationNotice.set(alsoUpdate ? 'No se envió la actualización. Primero aclara el resultado de la conciliación.' : '');
+        }
+        return;
+      }
+      const notice = alsoUpdate
+        ? await this.confirmUpdateAfterRestoration(item, reason, receipt.entityId, receipt.revision)
+        : 'Conciliación registrada en Bitácora → Moodle. Los demás cambios no se confirmaron.';
+      if (this.destroyRef.destroyed || this.session()?.authUid !== uid) return;
+      this.dismissRestoredCourse();
+      this.restorationNotice.set(notice);
+      await this.refreshRestorationResult();
+    } catch (error) {
+      this.restoredCourseError = this.errorMessage(error);
+    } finally {
+      this.restoredCourseStage.set('idle');
+    }
+  }
+
+  private async confirmUpdateAfterRestoration(item: AcademicAssignment, reason: string,
+    confirmedId?: string, confirmedRevision?: number): Promise<string> {
+    // Rebase only on the first receipt's revision, never on a newer snapshot.
+    // R03 must reject if anyone changes the row or its Moodle version after it.
+    if (confirmedId !== item.id || confirmedRevision !== (item.revision ?? 0) + 1 || !this.canSendRestorationUpdate(item)) {
+      return 'Conciliación registrada. No se envió la actualización; revisa los cambios y permisos vigentes.';
+    }
+    this.restoredCourseStage.set('updating');
+    try {
+      await this.assignmentsRepository.confirmMoodle({ ...item, revision: confirmedRevision }, reason);
+      return item.moodleIdFollowUp
+        ? 'Conciliación y actualización registradas en Bitácora → Moodle. La solicitud de ID sigue pendiente.'
+        : 'Conciliación y actualización registradas en Bitácora → Moodle.';
+    } catch (error) {
+      if (this.operations.unknown()) return 'Conciliación registrada. Para saber si se aplicó la actualización, consulta el recibo en el aviso de operación.';
+      return 'Conciliación registrada. No se confirmó la actualización: ' + this.errorMessage(error);
+    }
+  }
+
+  async recoverRestoredCourse(retry: boolean): Promise<void> {
+    if (this.restorationFlowBusy() || !(await this.restoration.recover(retry))) return;
+    this.restorationNotice.set('Conciliación registrada en Bitácora → Moodle. Revisa si quedan cambios por confirmar.');
+    await this.refreshRestorationResult();
+  }
+
+  async refreshRestorationResult():Promise<void>{
+    this.restorationReadFailed.set(false);
+    try{await this.assignmentsRepository.refreshFromServer();}
+    catch{this.restorationReadFailed.set(true);}
+  }
+  openReconciliation(assignment:AcademicAssignment):void{
+    if(!this.canConfirmBatch())return;
+    this.reconciliation={...assignment};this.reconciliationReason='';this.reconciliationError='';
+  }
+  closeReconciliation(event?:Event):void{
+    event?.preventDefault();
+    if(!this.reconciliationBusy)this.dismissReconciliation();
+  }
+  private dismissReconciliation():void{
+    this.moodleUpdateDialog()?.nativeElement.close();
+    this.reconciliation=null;
+  }
+  async confirmReconciliation():Promise<void>{
+    const item=this.reconciliation;if(!item||this.reconciliationBusy||this.operations.unknown())return;
+    if(this.reconciliationReason.trim().length<4){this.reconciliationError='Escribe la observación de la actualización declarada.';return;}
+    this.reconciliationBusy=true;this.reconciliationError='';
+    try{
+      await this.assignmentsRepository.confirmMoodle(item,this.reconciliationReason);
+      this.dismissReconciliation();
+      await this.refreshAssignmentsAfterStatusUpdate();
+      this.showMessage(item.moodleIdFollowUp?.kind==='ACTUALIZACION'
+        ? 'Otros cambios confirmados. Consulta Bitácora → Moodle. La solicitud de ID sigue pendiente.'
+        : 'Declaración de actualización registrada en Bitácora → Moodle. SPAI no verificó Moodle automáticamente.','success');
+    }catch(e){this.reconciliationError=this.errorMessage(e);}finally{this.reconciliationBusy=false;}
+  }
+
   async updateAssignmentStatus(assignment: AcademicAssignment, status: AssignmentStatus): Promise<void> {
     if (!this.canConfirmBatch()) return;
     const actor = this.actorData();
@@ -1187,9 +1649,15 @@ export class MoodlePageComponent {
       return;
     }
 
+    if (status === 'CARGADO_MOODLE') {
+      await this.openLoadDeclaration([assignment]);
+      return;
+    }
+
     try {
       await this.assignmentsRepository.updateAssignmentStatus(assignment.id, {
         status,
+        expectedRevision:assignment.revision??0,
         updatedBy: actor.uid,
         updatedByName: actor.name,
         updatedByRole: actor.role,
@@ -1218,14 +1686,54 @@ export class MoodlePageComponent {
       return;
     }
 
-    const results = await Promise.allSettled(
-      reviewedAssignments.map((assignment) => this.assignmentsRepository.updateAssignmentStatus(assignment.id, {
-        status: 'CARGADO_MOODLE',
-        updatedBy: actor.uid,
-        updatedByName: actor.name,
-        updatedByRole: actor.role,
-      })),
-    );
+    await this.openLoadDeclaration(reviewedAssignments);
+  }
+
+  private async openLoadDeclaration(assignments: AcademicAssignment[]): Promise<void> {
+    if (this.loadDeclarationBusy || this.loadDeclarationRows() || !this.canConfirmBatch()) return;
+    const owner = this.session(), cycle = this.activeCycleCode(), generation = ++this.loadDeclarationGeneration;
+    this.loadDeclarationBusy = true;
+    try {
+      const items = assignments.map(row => ({ id: row.id, revision: row.revision ?? 0 }));
+      const response = await httpsCallable<{ cycle: string; items: typeof items },
+        { rows: Array<{ id: string; revision: number; options: MoodleLoadOption[] }> }>(
+        this.r04Functions, 'r05TemplateChoices', { timeout: 120000 })({ cycle, items });
+      this.zone.run(() => {
+        if (this.destroyRef.destroyed || generation !== this.loadDeclarationGeneration || owner !== this.session()
+          || cycle !== this.activeCycleCode() || !this.canConfirmBatch()) return;
+        const byId = new Map(response.data.rows.map(row => [row.id, row]));
+        if (byId.size !== assignments.length || assignments.some(row => !byId.has(row.id)
+          || byId.get(row.id)!.revision !== (row.revision ?? 0))) throw new Error('La consulta no devolvió todas las asignaciones.');
+        this.loadDeclarationAssignments = assignments.map(row => ({ ...row }));
+        this.loadDeclarationOwner = owner; this.loadDeclarationCycle = cycle;
+        this.loadDeclarationRows.set(assignments.map(row => ({ id: row.id, revision: row.revision ?? 0,
+          label: `${row.moodleId} · ${row.subjectName} · ${row.group}`, options: byId.get(row.id)!.options })));
+      });
+    } catch (error) {
+      this.zone.run(() => { if (generation === this.loadDeclarationGeneration) this.showMessage(`No se pudieron verificar los CSV. ${this.errorMessage(error)}`, 'error'); });
+    } finally { this.zone.run(() => {
+      if (generation === this.loadDeclarationGeneration) this.loadDeclarationBusy = false;
+      if (!this.destroyRef.destroyed) this.changeDetector.detectChanges();
+    }); }
+  }
+
+  closeLoadDeclaration(): void {
+    if (this.loadDeclarationBusy) return;
+    ++this.loadDeclarationGeneration; this.loadDeclarationRows.set(null); this.loadDeclarationAssignments = [];
+    this.loadDeclarationOwner = null; this.loadDeclarationCycle = '';
+  }
+
+  async confirmLoadDeclaration(choices: MoodleLoadChoice[]): Promise<void> {
+    const reviewedAssignments = this.loadDeclarationAssignments, rows = this.loadDeclarationRows(), actor = this.actorData();
+    if (!rows || !actor || this.loadDeclarationBusy || !this.canConfirmBatch()
+      || this.loadDeclarationOwner !== this.session() || this.loadDeclarationCycle !== this.activeCycleCode()) return;
+    const selected = new Map(choices.map(choice => [choice.id, choice]));
+    if (selected.size !== rows.length || rows.some(row => !selected.has(row.id))) return;
+    const owner = this.session();
+    this.loadDeclarationBusy = true;
+    const results = await this.updateBatchSequentially(reviewedAssignments, 'CARGADO_MOODLE', actor, selected);
+    this.zone.run(() => { this.loadDeclarationBusy = false; this.closeLoadDeclaration(); if (!this.destroyRef.destroyed) this.changeDetector.detectChanges(); });
+    if (this.destroyRef.destroyed || owner !== this.session()) return;
 
     const loadedIds = new Set<string>();
     let failedUpdates = 0;
@@ -1246,8 +1754,8 @@ export class MoodlePageComponent {
     if (failedUpdates) {
       this.showMessage(
         loadedIds.size
-          ? `${loadedIds.size} asignacion(es) se marcaron como Cargado en Moodle; ${failedUpdates} no se pudieron actualizar.`
-          : 'No se pudo actualizar el lote a Cargado en Moodle.',
+          ? `${loadedIds.size} asignacion(es) se marcaron como Cargado en Moodle; ${failedUpdates} sin confirmación; consulta el aviso de operación.`
+          : 'El lote no quedó completo. Revisa el resultado individual de cada asignación.',
         'error',
       );
       return;
@@ -1279,14 +1787,7 @@ export class MoodlePageComponent {
       return assignments.filter(assignment => assignment.status !== 'EN_CAPTURA').map(assignment => assignment.id);
     }
 
-    const results = await Promise.allSettled(
-      assignmentsInCapture.map((assignment) => this.assignmentsRepository.updateAssignmentStatus(assignment.id, {
-        status: 'EN_REVISION',
-        updatedBy: actor.uid,
-        updatedByName: actor.name,
-        updatedByRole: actor.role,
-      })),
-    );
+    const results = await this.updateBatchSequentially(assignmentsInCapture, 'EN_REVISION', actor);
 
     const confirmedIds = new Set(
       assignments.filter((assignment) => assignment.status !== 'EN_CAPTURA').map((assignment) => assignment.id),
@@ -1310,8 +1811,8 @@ export class MoodlePageComponent {
     if (failedUpdates) {
       this.showMessage(
         updatedCount
-          ? `${updatedCount} asignacion(es) pasaron a En revision; ${failedUpdates} no se pudieron actualizar.`
-          : 'No se pudo actualizar el estado de las asignaciones seleccionadas.',
+          ? `${updatedCount} asignacion(es) pasaron a En revision; ${failedUpdates} sin confirmación; consulta el aviso de operación.`
+          : 'El lote no quedó completo. Revisa el resultado individual de cada asignación.',
         'error',
       );
     } else if (updatedCount) {
@@ -1326,14 +1827,20 @@ export class MoodlePageComponent {
     return Array.from(confirmedIds);
   }
 
-  private async refreshAssignmentsAfterStatusUpdate(): Promise<void> {
-    try {
-      await this.assignmentsRepository.refreshFromServer();
-    } catch (error) {
-      console.warn('La asignacion se actualizo, pero no se pudo refrescar la vista Moodle.', error);
-    }
+  private async updateBatchSequentially(assignments:AcademicAssignment[],status:AssignmentStatus,actor:ActorData,choices?:Map<string,MoodleLoadChoice>):Promise<PromiseSettledResult<void>[]> {
+    try{
+      const results=await this.batch.start(assignments.map(assignment=>({id:assignment.id,label:assignment.subjectName+' · '+assignment.group,state:'NOT_ATTEMPTED',detail:'No se ha enviado.',command:this.operations.prepare('moodle.status',{targetId:assignment.id,expectedRevision:assignment.revision??0,payload:{status,...(choices?.get(assignment.id)?{templateExportRef:choices.get(assignment.id)!.templateExportRef,...(choices.get(assignment.id)!.unknownReason?{unknownReason:choices.get(assignment.id)!.unknownReason}: {})}: {})}})})));
+      return results.map(item=>item.state==='CONFIRMED'?{status:'fulfilled',value:undefined}:{status:'rejected',reason:Error(this.batch.label(item.state)+': '+item.detail)});
+    }catch(error){this.showMessage(String((error as Error).message),'error');return assignments.map(()=>({status:'rejected',reason:error}));}
+  }
+  async continueUnattemptedBatch():Promise<void>{
+    await this.batch.continue();await this.refreshAssignmentsAfterStatusUpdate();
+    const rows=this.batch.items();this.showMessage(rows.every(x=>x.state==='CONFIRMED')?'Lote confirmado.':'Seguimiento actualizado. Revisa los resultados individuales.',rows.every(x=>x.state==='CONFIRMED')?'success':'error');
   }
 
+  private async refreshAssignmentsAfterStatusUpdate():Promise<void>{
+      await this.operations.refreshAfterConfirmation(()=>this.assignmentsRepository.refreshFromServer(),'asignaciones');
+  }
   categoryForAssignment(assignment: AcademicAssignment): MoodleCategory | null {
     const candidatePrograms = this.categoryProgramCandidatesForAssignment(assignment);
 
@@ -1494,7 +2001,7 @@ export class MoodlePageComponent {
   }
 
   private isLoadedInMoodle(assignment: AcademicAssignment): boolean {
-    return assignment.status === 'CARGADO_MOODLE' || assignment.status === 'VALIDADO';
+    return !assignment.moodleRetirement?.requiresReconciliation && (assignment.status === 'CARGADO_MOODLE' || assignment.status === 'VALIDADO');
   }
 
   private assignmentMatchesStatusGroup(assignment: AcademicAssignment, status: AssignmentStatus): boolean {
@@ -1900,6 +2407,12 @@ export class MoodlePageComponent {
   }
 
   private async saveCategoryRows(rows: string[][]): Promise<void> {
+    if (this.categoryImportBusy) return;
+    this.categoryImportBusy = true;
+    try { await this.saveCategoryRowsOnce(rows); } finally { this.categoryImportBusy = false; }
+  }
+
+  private async saveCategoryRowsOnce(rows: string[][]): Promise<void> {
     const actor = this.actorData();
 
     if (!actor || !this.canManageMoodle()) {
@@ -1908,21 +2421,38 @@ export class MoodlePageComponent {
     }
 
     const headers = this.csvHeaderIndex(rows[0] ?? []);
-    const payloads = rows.slice(1).flatMap((row): UpsertMoodleCategoryPayload[] => {
+    const hasColumn = (aliases: string[]) => aliases.some(alias => headers.has(this.normalizeCsvHeader(alias)));
+    if (!hasColumn(['categoria', 'category', 'categoryNumber', 'numero_categoria'])
+      || !hasColumn(['programa', 'programCode', 'abreviatura'])) {
+      this.showCsvMessage('Faltan columnas obligatorias: categoría y programa. No se realizó ninguna escritura.', 'error');
+      return;
+    }
+    const payloads: { rowNumber: number; payload: UpsertMoodleCategoryPayload }[] = [];
+    const errors: string[] = [];
+    const keys = new Map<string, number>();
+    const programs = new Map<string, number>();
+    rows.slice(1).forEach((row, index) => {
+      if (!row.some(value => value.trim())) return;
+      const rowNumber = index + 2;
       const categoryNumber = this.csvValue(row, headers, ['categoria', 'category', 'categoryNumber', 'numero_categoria']);
       const programCode = this.csvValue(row, headers, ['programa', 'programCode', 'abreviatura']);
       const programName = this.csvValue(row, headers, ['nombre_programa', 'programName', 'licenciatura', 'carrera']);
       const statusText = this.csvValue(row, headers, ['estado', 'status', 'activo']);
-
-      if (!categoryNumber && !programCode && !programName) {
-        return [];
+      const status = this.normalizeSearchText(statusText);
+      if (!categoryNumber || !programCode) errors.push(`Fila ${rowNumber}: faltan categoría o programa.`);
+      if (!['', 'si', 'activo', '1', 'no', 'inactivo', '0'].includes(status)) errors.push(`Fila ${rowNumber}: estado no reconocido.`);
+      if (categoryNumber && programCode) {
+        const key = this.categoriesRepository.normalizeCategoryId(categoryNumber, programCode.toUpperCase());
+        const previous = keys.get(key);
+        if (previous !== undefined) errors.push(`Fila ${rowNumber}: duplicada o colisiona con la fila ${previous}.`);
+        else keys.set(key, rowNumber);
+        const rawProgram = programCode.trim().toUpperCase();
+        const normalizedProgram = rawProgram === 'PROPEDEUTICOS_SALUD' ? 'PROPEDEUTICOS_FCS' : rawProgram;
+        const previousProgram = programs.get(normalizedProgram);
+        if (previousProgram !== undefined && previous === undefined) errors.push(`Fila ${rowNumber}: programa duplicado o ambiguo con la fila ${previousProgram}.`);
+        else programs.set(normalizedProgram, rowNumber);
       }
-
-      if (!categoryNumber || !programCode) {
-        return [];
-      }
-
-      return [{
+      payloads.push({ rowNumber, payload: {
         categoryNumber,
         programCode,
         programName: programName || programCode,
@@ -1930,19 +2460,24 @@ export class MoodlePageComponent {
         createdBy: actor.uid,
         createdByName: actor.name,
         createdByRole: actor.role,
-      }];
+      } });
     });
 
+    if (errors.length) {
+      this.showCsvMessage(`No se realizó ninguna escritura. ${errors.join(' ')}`, 'error');
+      return;
+    }
     if (!payloads.length) {
       this.showCsvMessage('El CSV no contiene categorias validas.', 'error');
       return;
     }
 
     try {
-      await this.categoriesRepository.importCategories(payloads);
-      this.showCsvMessage(`Se cargaron ${payloads.length} categoria(s) Moodle.`, 'success');
-    } catch (error) {
-      this.showCsvMessage(`No se pudo cargar el CSV. ${this.errorMessage(error)}`, 'error');
+      if(this.categoryOperations.pending()||this.categoryOperations.journalError())throw Error('Aclara primero el intento individual de categoría.');
+      const batch=await this.categoryBatch.begin(payloads.map(item=>({rowNumber:item.rowNumber,command:this.categoriesRepository.categoryImportCommand(item.payload)})));
+      this.reportCategoryBatch(await this.categoryBatch.run(batch.batchId));
+    } catch(error) {
+      this.showCsvMessage(`No se pudo confirmar el avance. Consulta los lotes y reanuda el mismo folio. ${this.errorMessage(error)}`, 'error');
     }
   }
 
@@ -1954,6 +2489,13 @@ export class MoodlePageComponent {
       return;
     }
 
+    const headers = this.csvHeaderIndex(rows[0] ?? []);
+    const hasColumn = (aliases: string[]) => aliases.some(alias => headers.has(this.normalizeCsvHeader(alias)));
+    if (!hasColumn(['nombre_corto_moodle', 'nombre_corto', 'shortname', 'templatecourse', 'template_course', 'plantilla'])
+      || !hasColumn(['tipo', 'modalidad', 'modality']) || !hasColumn(['programa', 'programCode', 'abreviatura'])) {
+      this.showCsvMessage('Faltan columnas obligatorias: nombre corto Moodle, tipo y programa.', 'error');
+      return;
+    }
     const payloads = this.templatePayloadsFromRows(rows, actor);
 
     if (!payloads.length) {
@@ -1975,11 +2517,7 @@ export class MoodlePageComponent {
       const programCode = this.csvValue(row, headers, ['programa', 'programCode', 'abreviatura']);
       const statusText = this.csvValue(row, headers, ['estado', 'status', 'activo']);
 
-      if (!templateCourse && !name && !modality && !programCode) {
-        return [];
-      }
-
-      if (!templateCourse || !modality) {
+      if (!row.some(value => value.trim())) {
         return [];
       }
 
@@ -1989,7 +2527,7 @@ export class MoodlePageComponent {
         name: name || templateCourse,
         modality: this.normalizeTemplateType(modality),
         programCode,
-        status: this.parseStatus(statusText),
+        status: this.parseTemplateCsvStatus(statusText),
         createdBy: actor.uid,
         createdByName: actor.name,
         createdByRole: actor.role,
@@ -2001,71 +2539,17 @@ export class MoodlePageComponent {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
 
-      reader.onload = () => resolve(this.parseCsv(String(reader.result ?? '')));
+      reader.onload = () => {
+        try { resolve(this.parseCsv(String(reader.result ?? ''))); }
+        catch (error) { reject(error); }
+      };
       reader.onerror = () => reject(new Error('No se pudo leer el archivo CSV.'));
       reader.readAsText(file, 'utf-8');
     });
   }
 
   private parseCsv(content: string): string[][] {
-    const lines = content
-      .replace(/^\uFEFF/, '')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const delimiter = this.detectCsvDelimiter(lines[0] ?? '');
-
-    return lines.map((line) => this.parseCsvLine(line, delimiter));
-  }
-
-  private detectCsvDelimiter(line: string): ',' | ';' {
-    return this.countCsvDelimiter(line, ';') > this.countCsvDelimiter(line, ',') ? ';' : ',';
-  }
-
-  private countCsvDelimiter(line: string, delimiter: ',' | ';'): number {
-    let count = 0;
-    let insideQuotes = false;
-
-    for (let index = 0; index < line.length; index += 1) {
-      const char = line[index];
-      const nextChar = line[index + 1];
-
-      if (char === '"' && insideQuotes && nextChar === '"') {
-        index += 1;
-      } else if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === delimiter && !insideQuotes) {
-        count += 1;
-      }
-    }
-
-    return count;
-  }
-
-  private parseCsvLine(line: string, delimiter: ',' | ';' = ','): string[] {
-    const values: string[] = [];
-    let current = '';
-    let insideQuotes = false;
-
-    for (let index = 0; index < line.length; index += 1) {
-      const char = line[index];
-      const nextChar = line[index + 1];
-
-      if (char === '"' && insideQuotes && nextChar === '"') {
-        current += '"';
-        index += 1;
-      } else if (char === '"') {
-        insideQuotes = !insideQuotes;
-      } else if (char === delimiter && !insideQuotes) {
-        values.push(current.trim());
-        current = '';
-      } else {
-        current += char;
-      }
-    }
-
-    values.push(current.trim());
-    return values;
+    const rows = parseCsvDocument(content); validateCsvStructure(rows, value => this.normalizeCsvHeader(value)); return rows;
   }
 
   private csvHeaderIndex(headers: string[]): Map<string, number> {
@@ -2085,7 +2569,12 @@ export class MoodlePageComponent {
   }
 
   private normalizeCsvHeader(value: string): string {
-    return this.normalizeSearchText(value).replace(/\s+/g, '_');
+    const normalized = this.normalizeSearchText(value).replace(/\s+/g, '_');
+    const aliases: Record<string, string> = {category:'categoria',categorynumber:'categoria',numero_categoria:'categoria',
+      programcode:'programa',abreviatura:'programa',programname:'nombre_programa',licenciatura:'nombre_programa',carrera:'nombre_programa',
+      status:'estado',activo:'estado',nombre_corto:'nombre_corto_moodle',shortname:'nombre_corto_moodle',templatecourse:'nombre_corto_moodle',
+      template_course:'nombre_corto_moodle',plantilla:'nombre_corto_moodle',name:'nombre',nombre_plantilla:'nombre',modalidad:'tipo',modality:'tipo'};
+    return aliases[normalized] ?? normalized;
   }
 
   private parseStatus(value: string): MoodleCatalogStatus {
@@ -2094,6 +2583,13 @@ export class MoodlePageComponent {
     return normalized === 'no' || normalized === 'inactivo' || normalized === '0'
       ? 'Inactivo'
       : 'Activo';
+  }
+
+  private parseTemplateCsvStatus(value: string): MoodleCatalogStatus {
+    const normalized = this.normalizeSearchText(value);
+    if (['', 'si', 'activo', '1'].includes(normalized)) return 'Activo';
+    if (['no', 'inactivo', '0'].includes(normalized)) return 'Inactivo';
+    return value.trim() as MoodleCatalogStatus;
   }
 
   private normalizeTemplateType(value: string): string {
@@ -2131,7 +2627,7 @@ export class MoodlePageComponent {
       return 'Por programa';
     }
 
-    return 'Generica';
+    return normalized === 'generica' ? 'Generica' : value.trim();
   }
 
   private actorData(): ActorData | null {
@@ -2155,7 +2651,7 @@ export class MoodlePageComponent {
 
   private moodleFullname(assignment: AcademicAssignment): string {
     const subjectName = this.subjectNameWithoutInitialCode(assignment.subjectName);
-    const courseName = `${assignment.moodleId} ${subjectName} ${assignment.cycle}`;
+    const courseName = `${assignment.moodleId ?? ''} ${subjectName} ${assignment.cycle ?? ''}`;
 
     return this.usesTitleCaseForMoodleCourse(assignment)
       ? this.toMoodleCourseTitle(courseName)
@@ -2168,8 +2664,8 @@ export class MoodlePageComponent {
       .trim();
   }
 
-  private normalizeMoodleCourseText(value: string): string {
-    return value
+  private normalizeMoodleCourseText(value: unknown): string {
+    return String(value ?? '')
       .trim()
       .toUpperCase()
       .replace(/\s+/g, ' ');
@@ -2200,14 +2696,19 @@ export class MoodlePageComponent {
   }
 
   private moodleGroupEnrollmentTargets(assignment: AcademicAssignment): string[] {
+    const shared:unknown = assignment.sharedGroups;
     const targets = [
       assignment.group,
-      ...(assignment.sharedGroups ?? []),
+      ...(Array.isArray(shared) ? shared : shared == null ? [] : [shared]),
     ];
 
     return Array.from(new Set(
       targets
-        .map((target) => target.trim().toUpperCase())
+        .map((target) => {
+          if (target == null) return '';
+          if (typeof target !== 'string' && typeof target !== 'number') throw Error('Hay un grupo compartido con formato no reconocido.');
+          return String(target).trim().toUpperCase();
+        })
         .filter(Boolean),
     ));
   }
@@ -2232,10 +2733,10 @@ export class MoodlePageComponent {
   }
 
   private moodleTeacherEnrollmentTarget(assignment: AcademicAssignment): string {
-    const teacherUser = assignment.teacherMoodleUser.trim().toLowerCase();
-    const teacherName = assignment.teacherName.trim().toUpperCase();
+    const teacherUser = String(assignment.teacherMoodleUser ?? '').trim().toLowerCase();
+    const teacherName = String(assignment.teacherName ?? '').trim().toUpperCase();
 
-    if (!teacherUser
+    if (!teacherUser || !/^[a-z0-9._-]+$/.test(teacherUser)
       || teacherUser.includes('temporalmente')
       || teacherName.includes('TEMPORALMENTE SIN DOCENTE')) {
       return '';
@@ -2254,8 +2755,8 @@ export class MoodlePageComponent {
     return normalized.startsWith('tup') ? normalized : `tup${normalized}`;
   }
 
-  private splitEnrollmentValues(value: string): string[] {
-    return value
+  private splitEnrollmentValues(value: unknown): string[] {
+    return String(value ?? '')
       .split(/[\n,;]+/)
       .map((item) => item.trim())
       .filter(Boolean);
@@ -2345,8 +2846,8 @@ export class MoodlePageComponent {
     return CATEGORY_PROGRAM_ALIASES[normalizedCode] ?? normalizedCode;
   }
 
-  private escapeCsvValue(value: string): string {
-    const escaped = value.replace(/"/g, '""');
+  private escapeCsvValue(value: unknown): string {
+    const escaped = String(value ?? '').replace(/"/g, '""');
 
     return /[",\n\r]/.test(escaped) ? `"${escaped}"` : escaped;
   }

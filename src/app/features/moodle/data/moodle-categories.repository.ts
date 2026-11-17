@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { orderBy } from 'firebase/firestore';
 import { FirestoreRepository } from '../../../core/data/firestore.repository';
 import { FIREBASE_DB } from '../../../core/firebase/firebase.tokens';
+import { R05CategoryOperationsService } from '../../../core/data/r05-category-operations.service';
 
 export type MoodleCatalogStatus = 'Activo' | 'Inactivo';
 
@@ -32,6 +33,7 @@ export const MOODLE_CATEGORIES_COLLECTION = 'moodle_categorias';
 
 @Injectable({ providedIn: 'root' })
 export class MoodleCategoriesRepository extends FirestoreRepository<MoodleCategory> {
+  private readonly operations = inject(R05CategoryOperationsService);
   readonly categories = this.items;
   readonly categoriesReadError = this.readError;
 
@@ -40,7 +42,18 @@ export class MoodleCategoriesRepository extends FirestoreRepository<MoodleCatego
   }
 
   upsertCategory(payload: UpsertMoodleCategoryPayload, id?: string | null): Promise<void> {
-    const timestamp = new Date().toISOString();
+    return this.operations.execute('save',this.saveCommand(payload,id));
+  }
+
+  validateCategory(payload: UpsertMoodleCategoryPayload): Promise<void> {
+    return this.operations.validate(this.saveCommand(payload));
+  }
+
+  categoryImportCommand(payload: UpsertMoodleCategoryPayload): Record<string, unknown> {
+    return this.saveCommand(payload);
+  }
+
+  private saveCommand(payload: UpsertMoodleCategoryPayload, id?: string | null): Record<string, unknown> {
     const categoryNumber = payload.categoryNumber.trim();
     const programCode = payload.programCode.trim().toUpperCase();
     const existingCategory = this.categories().find((category) =>
@@ -50,25 +63,13 @@ export class MoodleCategoriesRepository extends FirestoreRepository<MoodleCatego
     const documentId = id || existingCategory?.id || this.normalizeCategoryId(categoryNumber, programCode);
     const currentCategory = this.categories().find((category) => category.id === documentId);
 
-    return this.setDocument(documentId, {
-      categoryNumber,
-      programCode,
-      programName: this.normalizeName(payload.programName),
-      status: payload.status,
-      createdBy: currentCategory?.createdBy ?? payload.createdBy,
-      createdByName: currentCategory?.createdByName ?? payload.createdByName,
-      createdByRole: currentCategory?.createdByRole ?? payload.createdByRole,
-      createdAt: currentCategory?.createdAt ?? timestamp,
-      updatedAt: timestamp,
-    });
+    if(id && !currentCategory) throw new Error('La categoría ya no está disponible. Actualiza la vista.');
+    return { ...(currentCategory ? {id:currentCategory.id,expectedUpdatedAt:currentCategory.updatedAt} : {}),
+      categoryNumber, programCode, programName:this.normalizeName(payload.programName), status:payload.status };
   }
 
-  importCategories(categories: UpsertMoodleCategoryPayload[]): Promise<void[]> {
-    return Promise.all(categories.map((category) => this.upsertCategory(category)));
-  }
-
-  deleteCategory(id: string): Promise<void> {
-    return this.deleteDocument(id);
+  deleteCategory(category: MoodleCategory): Promise<void> {
+    return this.operations.execute('delete',{id:category.id,expectedUpdatedAt:category.updatedAt});
   }
 
   normalizeCategoryId(categoryNumber: string, programCode: string): string {

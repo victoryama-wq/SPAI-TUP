@@ -24,6 +24,7 @@ function lifetime(record, now) {
 function plan(state, operatorId, sourceId, targetId, replace, now) {
   P.assert(P.isGeneral(state.usuarios[operatorId]),'Heredar acceso requiere ADMIN_GENERAL.');
   const source=canonical(state,sourceId), target=canonical(state,targetId);
+  P.assert(source.baseRole !== 'ADMIN_OPERATIVO' && target.baseRole !== 'ADMIN_OPERATIVO', 'Unifica primero la cuenta en Sistemas; no se hereda el perfil retirado.', 'failed-precondition');
   P.assert(source.id!==target.id && (!source.email || source.email.toLowerCase()!==String(target.email??'').toLowerCase()),'Origen y destino son la misma identidad.');
   P.assert(target.id!==operatorId,'No se permite heredar acceso al propio operador.');
   P.assert(sourceId===source.id && targetId===target.id,'Selecciona las identidades canónicas, no sus alias.','failed-precondition');

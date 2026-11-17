@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "status": "PREPARED_NOT_EXECUTED_NOT_AUTHORIZED",
+  "project": "spai-6ef68",
+  "runId": "r04check-cf629b25-20261113",
+  "runtime": "r04-runtime@spai-6ef68.iam.gserviceaccount.com",
+  "verifier": "r04-verifier@spai-6ef68.iam.gserviceaccount.com",
+  "firestore": {
+    "database": "(default)",
+    "ownedDocuments": ["r04_control/verification-r04check-cf629b25-20261113"],
+    "createPrecondition": "absent",
+    "content": {"purpose":"R04_CAPABILITY_CHECK","ownerRunId":"r04check-cf629b25-20261113","fictitious":true,"revision":1},
+    "operations": ["create", "get with updateTime", "transaction compare-and-set revision 1 to 2", "delete exact document with lastUpdateTime", "get must return absent"],
+    "noOtherClientOrAdminDataWrites": true
+  },
+  "storage": {
+    "bucket": "spai-6ef68-academic-r04",
+    "cycleId": "r04check-cf629b25-20261113",
+    "planId": "capability-20261113",
+    "ownedObjects": [
+      "r04/cycles/r04check-cf629b25-20261113/capability-20261113/archive.json",
+      "r04/cycles/r04check-cf629b25-20261113/capability-20261113/manifest.json"
+    ],
+    "writer": "functions/r04/firebase-custody.js",
+    "generations": "Read from Storage after create; record before any deletion. Never preassigned.",
+    "content": "New synthetic typed package created by the existing local tools, labelled R04_CAPABILITY_CHECK; no historic fixture upload or institutional academic content.",
+    "operations": ["get bucket policy", "create absent only", "read exact generation and hash", "list all versions and soft deleted objects for each exact name", "restore same downloaded content with existing local tools", "verify local process shutdown and temporary cleanup", "delete only recorded generations", "verify exact names absent in normal and soft deleted version lists"],
+    "noOperationalCopyCatalogEntries": true
+  },
+  "cloudChecks": {
+    "privateVerifier": "Authenticate as r04-verifier; disabled policy must reject activation. An unrelated invoker must be denied. Do not submit a fabricated operational claim.",
+    "workers": "Read deployed revision, Scheduler identity, schedule and UTC zone; one invocation with retention flags false, correlate Scheduler and Cloud Run request logs. Does not demonstrate a retention sweep.",
+    "reads": ["selected Functions and Cloud Run IAM", "two selected Scheduler jobs", "matching Cloud Logging entries", "bucket policy and exact object metadata", "r04_control/release-policy"]
+  },
+  "cleanup": {
+    "allowlistOnly": true,
+    "deleteRealData": false,
+    "deleteAccounts": false,
+    "prefixRecursiveDeletion": false,
+    "retainNoncontentEvidence": true,
+    "onUnknownOutcome": "Record UNCERTAIN and exact resource/generation. Re-read; never report cleanup or destruction without evidence."
+  },
+  "excluded": ["730 original assignments", "27-1 and 27-2 cycles and their data", "2126 original audit events", "16 existing users", "Auth accounts", "notification/email effects", "Moodle", "4225", "historic fixture packages", "full real-cycle retirement"],
+  "limitations": [
+    "Technical resource/adapter proof only; not human acceptance or destruction of a real cycle.",
+    "No new institutional cycle is created and no existing cycle status is changed to make a test eligible.",
+    "Original individual retirement journeys remain covered by preserved controlled-time local evidence; current production cycles do not authorize forcing that journey."
+  ]
+}

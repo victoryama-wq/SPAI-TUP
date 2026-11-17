@@ -1,8 +1,9 @@
 'use strict';
 const P = require('../security/policy');
-// All mutable institutional collections in the current schema. Audit/event/
-// idempotency records are retained outside deletion, not cascaded dependencies.
-const COLLECTIONS = ['grupos','asignaciones','solicitudes_compartidas','solicitudes_sistemas','ligas_meet','notificaciones','agenda_operativa_equipo','docentes','asignaturas','programas','nomenclaturas_programas','moodle_categorias','moodle_plantillas','configuracion'];
+// Dependencies block the empty-history operation; none is deleted in cascade.
+// Audit/event/idempotency records are retained outside this operation.
+const COLLECTIONS = ['grupos','asignaciones','solicitudes_compartidas','solicitudes_sistemas','ligas_meet','notificaciones','agenda_operativa_equipo','docentes','asignaturas','programas','nomenclaturas_programas','moodle_categorias','moodle_plantillas','configuracion',
+  'recuperacion_asignaciones','solicitudes_baja_r04','retiros_moodle_r04'];
 function references(value, cycle) {
   if (typeof value === 'string') return value === cycle.id || value === cycle.code || value.includes(`ciclos/${cycle.id}`) || new RegExp(`(^|[^0-9])${cycle.code}([^0-9]|$)`).test(value);
   if (Array.isArray(value)) return value.some(v=>references(v,cycle));

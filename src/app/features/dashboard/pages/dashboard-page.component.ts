@@ -1,8 +1,13 @@
+import {R03OperationNoticeComponent} from '../../../shared/r03-operation-notice.component';
+import {R04DeletionService} from '../../../core/data/r04-deletion.service';
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
+import {ActivatedRoute, Router} from '@angular/router';
+import {toSignal} from '@angular/core/rxjs-interop';
 import { confirmedMetric } from '../../../core/data/confirmed-metric';
 import { hasAccess, isSystems } from '../../users/data/module-permission.service';
 import { Component, computed, inject, OnDestroy, signal } from '@angular/core';
 import { UserSessionService } from '../../../core/auth/user-session.service';
-import { AssignmentsRepository } from '../../assignments/data/assignments.repository';
+import { AcademicAssignment, AssignmentsRepository } from '../../assignments/data/assignments.repository';
 import { AcademicCycle, CyclesRepository } from '../../cycles/data/cycles.repository';
 import { GroupsRepository } from '../../groups/data/groups.repository';
 import { NomenclaturesRepository } from '../../nomenclatures/data/nomenclatures.repository';
@@ -24,7 +29,6 @@ import {
 import {
   SystemRequestsRepository,
   SystemRequestStatus,
-  SystemRequestType,
 } from '../../system-requests/data/system-requests.repository';
 
 interface MetricCard {
@@ -62,18 +66,22 @@ interface DashboardUser {
 }
 
 interface QuickSystemRequestAction {
-  type: SystemRequestType;
+  type: 'REABRIR_CAPTURA'|'ALTA_GRUPO'|'ASIGNACION_ESPECIAL'|'VINCULAR_GRUPO';
   label: string;
   description: string;
   placeholder: string;
 }
 
 interface RecentSystemRequest {
+  id: string;
+  key: string;
   title: string;
   detail: string;
-  status: SystemRequestStatus;
+  response: string;
+  status: SystemRequestStatus|'ACEPTADA';
   statusLabel: string;
-  createdLabel: string;
+  updatedAt: string;
+  updatedLabel: string;
 }
 
 interface AgendaForm {
@@ -97,6 +105,7 @@ type ModuleKey = keyof ModuleAccess;
 
 @Component({
   selector: 'spai-dashboard-page',
+  imports:[R03OperationNoticeComponent],
   providers: [
     AssignmentsRepository,
     CustomRolesRepository,
@@ -124,12 +133,46 @@ export class DashboardPageComponent implements OnDestroy {
   private readonly assignmentsRepository = inject(AssignmentsRepository);
   private readonly sharedRequestsRepository = inject(SharedRequestsRepository);
   private readonly systemRequestsRepository = inject(SystemRequestsRepository);
+  private readonly deletionRequests = inject(R04DeletionService);
+  readonly deletionReadState = signal<'idle'|'loading'|'ready'|'error'>('idle');
   private readonly systemNotificationsRepository = inject(SystemNotificationsRepository);
   private readonly operationalAgendaRepository = inject(OperationalAgendaRepository);
   readonly isQuickRequestMenuOpen = signal(false);
   readonly selectedQuickRequest = signal<QuickSystemRequestAction | null>(null);
+  readonly operations=inject(R03OperationsService);
+  readonly quickPrograms=computed(()=>{
+    const scope=this.userSessionService.session()?.appUser?.scope?.programs??[];
+    return scope.includes('*')?this.programsRepository.programs().filter(p=>p.status==='Activo').map(p=>p.code):scope;
+  });
+  readonly quickProgram=signal('');
+  readonly quickGroupCode=signal('');
+  readonly quickSection=signal('');
+  readonly quickModality=signal('Escolarizado');
+  readonly quickSubject=signal('');
+  readonly quickDestination=signal('');
+  readonly quickTeacher=signal('');
+  readonly quickId=signal('');
+  readonly quickEnrollments=signal('');
+  readonly quickSource=signal<AcademicAssignment|null>(null);
+  readonly quickAssignments=computed(()=>this.assignmentsRepository.assignments().filter(a=>!a.deletedAt && !a.sourceAssignmentId && a.cycle===this.activeCycle()?.code));
+  readonly quickGroups=computed(()=>this.groupsRepository.groups().filter(g=>g.status==='Activo' && g.cycleCode===this.activeCycle()?.code &&
+    g.programAbbreviation===this.quickProgram() && (this.selectedQuickRequest()?.type!=='ASIGNACION_ESPECIAL' ||
+    (!['Escolarizado','Ejecutivo'].includes(g.modality) && /C\.A\.?$/i.test(g.section)))));
+  readonly quickSubjects=computed(()=>this.subjectsRepository.subjects().filter(s=>s.status==='Activo'));
+  readonly quickTeachers=computed(()=>this.teachersRepository.teachers().filter(t=>t.status==='VALIDADO'));
+  private readonly dashboardRoute=inject(ActivatedRoute);
+  private readonly dashboardRouter=inject(Router);
+  private readonly dashboardParams=toSignal(this.dashboardRoute.queryParamMap,{initialValue:this.dashboardRoute.snapshot.queryParamMap});
+  readonly focusedRequest=computed(()=>this.dashboardParams().get('seguimiento')||'');
+  readonly showAllOwn=signal(false);
+  readonly ownSystemState=this.systemRequestsRepository.readState;
+  readonly ownSharedState=this.sharedRequestsRepository.readState;
+  readonly ownSystemMessage=this.systemRequestsRepository.readMessage;
+  readonly ownSharedMessage=this.sharedRequestsRepository.readMessage;
+  readonly ownRequestsReady=computed(()=>this.systemRequestsRepository.ready() && this.sharedRequestsRepository.ready());
   readonly quickRequestDetail = signal('');
   readonly quickRequestError = signal('');
+  readonly quickSuccess = signal('');
   readonly isSavingQuickRequest = signal(false);
   readonly agendaScope = signal<AgendaScope>('EQUIPO');
   readonly agendaEditorItem = signal<OperationalAgendaItem | null>(null);
@@ -211,7 +254,7 @@ export class DashboardPageComponent implements OnDestroy {
       { key: 'docentes', label: 'Docentes' },
       { key: 'asignaturas', label: 'Asignaturas' },
       { key: 'asignaciones', label: 'Asignaciones' },
-      { key: 'solicitudes', label: 'Solicitudes' },
+      { key: 'solicitudes', label: 'Mis solicitudes en el Dashboard' },
       { key: 'ligasMeet', label: 'Ligas Meet' },
       { key: 'moodle', label: 'Moodle' },
       { key: 'bitacora', label: 'Bitácora' },
@@ -446,9 +489,10 @@ export class DashboardPageComponent implements OnDestroy {
   readonly canShowQuickRequests = computed(() => {
     const appUser = this.userSessionService.session()?.appUser;
 
-    return this.isAcademicCoordinator()
-      || (this.isCustomConsultationRoleForUser(appUser) && this.hasModuleAccess(appUser, 'solicitudes'));
+    return hasAccess(appUser,'solicitudes') && (this.isAcademicCoordinator() || this.isCustomConsultationRoleForUser(appUser));
   });
+  readonly canSendQuickRequest=computed(()=>this.isAcademicCoordinator() && hasAccess(this.userSessionService.session()?.appUser,'solicitudes',true));
+  readonly canLinkOwnGroup=computed(()=>this.canSendQuickRequest() && hasAccess(this.userSessionService.session()?.appUser,'asignaciones',true));
   readonly showRealProgressPanel = computed(() => !this.isCustomConsultationRole());
   readonly quickRequestActions: QuickSystemRequestAction[] = [
     {
@@ -464,32 +508,48 @@ export class DashboardPageComponent implements OnDestroy {
       placeholder: 'Escribe ciclo, programa, grupo completo y cualquier dato necesario.',
     },
     {
-      type: 'CAMBIAR_ID_ASIGNATURA',
-      label: 'Cambiar ID de asignatura',
-      description: 'Solicita correccion de ID en una asignatura.',
-      placeholder: 'Indica grupo, asignatura, ID actual e ID correcto.',
+      type: 'ASIGNACION_ESPECIAL', label: 'Solicitar asignación especial',
+      description: 'Envía a Sistemas el grupo, la materia y el docente.',
+      placeholder: 'Explica por qué necesitas la asignación especial.',
+    },
+    {
+      type: 'VINCULAR_GRUPO', label: 'Vincular mi grupo',
+      description: 'Vínculo directo con una clase, sin generar una solicitud.',
+      placeholder: 'Indica el motivo del vínculo.',
     },
   ];
-  readonly recentSystemRequests = computed<RecentSystemRequest[]>(() => {
+  readonly ownRequests = computed<RecentSystemRequest[]>(() => {
     const session = this.userSessionService.session();
 
     if (!session) {
       return [];
     }
 
-    return this.systemRequestsRepository.requests()
+    const system=this.systemRequestsRepository.requests()
       .filter((request) => request.requestedBy === session.authUid)
-      .slice(0, 5)
       .map((request) => ({
-        title: request.title,
-        detail: request.detail,
-        status: request.status,
-        statusLabel: this.requestStatusLabel(request.status),
-        createdLabel: this.shortDate(request.createdAt),
+        id:request.id,key:'system:'+request.id,title:request.title,detail:request.detail,response:request.systemResponse,
+        status:request.status,statusLabel:this.requestStatusLabel(request.status),updatedAt:request.updatedAt||request.createdAt||'',
+        updatedLabel:this.shortDate(request.updatedAt||request.createdAt),
       }));
+    const titles={COMPARTIR_CLASE:'Compartir clase',REABRIR_CAPTURA:'Reabrir captura',ALTA_GRUPO:'Alta de grupo',ASIGNACION_ESPECIAL:'Asignación especial'};
+    const shared=this.sharedRequestsRepository.requests().filter(r=>r.requestedBy===session.authUid).map(r=>({
+      id:r.id,key:'shared:'+r.id,title:titles[r.requestType??'COMPARTIR_CLASE'],detail:r.reason||r.requestMessage,
+      response:r.responseObservations,status:r.status,statusLabel:r.status==='ACEPTADA'?'Aceptada':this.requestStatusLabel(r.status),
+      updatedAt:r.updatedAt||r.respondedAt||r.requestedAt||'',updatedLabel:this.shortDate(r.updatedAt||r.respondedAt||r.requestedAt),
+    }));
+    const deletion=(this.deletionReadState()==='ready'?this.deletionRequests.requests():[]).filter(r=>r.requestedBy===session.authUid).map(r=>({
+      id:r.id,key:'deletion:'+r.id,title:'Baja de asignación',detail:[r.subjectName,r.moodleId,r.reason].filter(Boolean).join(' · '),
+      response:r.lastResponse||'',status:r.status==='APROBADA'?'ATENDIDA' as const:r.status==='RECHAZADA'?'RECHAZADA' as const:'PENDIENTE' as const,
+      statusLabel:r.status==='APROBADA'?'Aprobada':r.status==='RECHAZADA'?'Rechazada':'Pendiente',
+      updatedAt:r.updatedAt||r.requestedAt||'',updatedLabel:this.shortDate(r.updatedAt||r.requestedAt||''),
+    }));
+    return [...system,...shared,...deletion].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.key.localeCompare(b.key));
   });
+  readonly recentSystemRequests=computed(()=>this.focusedRequest()?this.ownRequests().filter(r=>r.key==='system:'+this.focusedRequest()):
+    this.showAllOwn()?this.ownRequests():this.ownRequests().slice(0,5));
   readonly activeSystemRequestsCount = computed(() =>
-    this.recentSystemRequests().filter((request) => ['PENDIENTE', 'EN_PROCESO'].includes(request.status)).length,
+    this.ownRequests().filter((request) => ['PENDIENTE', 'EN_PROCESO'].includes(request.status)).length,
   );
 
   readonly realProgress = computed<RealProgressCard[]>(() => {
@@ -584,13 +644,36 @@ export class DashboardPageComponent implements OnDestroy {
   });
 
   openQuickRequestMenu(): void {
+    if(!this.canShowQuickRequests())return;
+    this.quickSuccess.set('');
+    this.showAllOwn.set(false);
     this.isQuickRequestMenuOpen.set(true);
     this.selectedQuickRequest.set(null);
     this.quickRequestDetail.set('');
     this.quickRequestError.set('');
+    void this.refreshDeletionRequests();
   }
 
+  async refreshDeletionRequests():Promise<void>{
+    if(!this.isAcademicCoordinator()||this.deletionReadState()==='loading')return;
+    const uid=this.userSessionService.session()?.authUid;
+    this.deletionReadState.set('loading');
+    try{await this.deletionRequests.refresh();if(uid===this.userSessionService.session()?.authUid)this.deletionReadState.set('ready');}
+    catch{if(uid===this.userSessionService.session()?.authUid)this.deletionReadState.set('error');}
+  }
+
+  private clearFocusedRequest():void{
+    if(this.focusedRequest()) void this.dashboardRouter.navigate([],{relativeTo:this.dashboardRoute,queryParams:{seguimiento:null},queryParamsHandling:'merge',replaceUrl:true});
+  }
+  allMyRequests():void{this.isQuickRequestMenuOpen.set(true);this.showAllOwn.set(true);this.clearFocusedRequest();}
+  retryOwnRequests():void{this.systemRequestsRepository.retry();void this.sharedRequestsRepository.refreshFromServer().catch(()=>undefined);void this.refreshDeletionRequests();}
+  selectQuickSource(id:string):void{const a=this.quickAssignments().find(x=>x.id===id);this.quickSource.set(a?{...a}:null);}
   openQuickRequest(action: QuickSystemRequestAction): void {
+    if(!this.canSendQuickRequest() || (action.type==='VINCULAR_GRUPO' && !this.canLinkOwnGroup()))return;
+    this.clearFocusedRequest();
+    this.quickProgram.set(this.quickPrograms().length===1?this.quickPrograms()[0]:'');
+    this.quickGroupCode.set('');this.quickSection.set('');this.quickSubject.set('');
+    this.quickDestination.set('');this.quickTeacher.set('');this.quickId.set('');this.quickEnrollments.set('');this.quickSource.set(null);
     this.isQuickRequestMenuOpen.set(false);
     this.selectedQuickRequest.set(action);
     this.quickRequestDetail.set('');
@@ -602,6 +685,7 @@ export class DashboardPageComponent implements OnDestroy {
       return;
     }
 
+    this.clearFocusedRequest();
     this.isQuickRequestMenuOpen.set(false);
     this.selectedQuickRequest.set(null);
     this.quickRequestDetail.set('');
@@ -630,6 +714,8 @@ export class DashboardPageComponent implements OnDestroy {
     const session = this.userSessionService.session();
     const appUser = session?.appUser;
     const detail = this.quickRequestDetail().trim();
+    if(!this.canSendQuickRequest()||this.isSavingQuickRequest()||this.operations.unknown())return;
+    if(!this.quickProgram()){this.quickRequestError.set('Selecciona el programa.');return;}
 
     if (!action || !appUser || !session) {
       return;
@@ -645,31 +731,33 @@ export class DashboardPageComponent implements OnDestroy {
 
     try {
       const requestedPrograms = this.academicProgramCodesForCurrentUser();
-      const requestId = await this.systemRequestsRepository.createRequest({
+      const cycle=this.activeCycle()?.code;
+      if(!cycle || !this.quickPrograms().includes(this.quickProgram()))throw Error('Revisa el ciclo y el programa autorizado.');
+      if(action.type==='VINCULAR_GRUPO' || action.type==='ASIGNACION_ESPECIAL'){
+        const group=this.quickGroups().find(g=>g.fullGroup===this.quickDestination());
+        if(!group)throw Error('Selecciona un grupo permitido de tu programa.');
+        if(action.type==='VINCULAR_GRUPO'){
+          const source=this.quickSource();if(!source || !this.canLinkOwnGroup())throw Error('Selecciona una asignación base autorizada.');
+          await this.assignmentsRepository.linkGroup(source,group.fullGroup,detail);
+        }else{
+          if(!this.quickSubjects().some(s=>s.subjectId===this.quickSubject()) || !this.quickTeachers().some(t=>t.id===this.quickTeacher()) || !this.quickId().trim() || !this.quickEnrollments().trim())throw Error('Completa materia, docente, ID Moodle y matrículas.');
+          await this.sharedRequestsRepository.createRequest({requestType:action.type,cycle,requestedProgram:this.quickProgram(),reason:detail,
+            destinationGroup:group.fullGroup,specialSubjectId:this.quickSubject(),specialMoodleId:this.quickId(),specialTeacherMoodleUser:this.quickTeacher(),
+            specialStudentEnrollments:this.quickEnrollments(),actor:{userId:session.authUid,userName:appUser.name,userRole:appUser.role}});
+        }
+      }else await this.systemRequestsRepository.createRequest({
         type: action.type,
+        requestedProgram:this.quickProgram(),
+        ...(action.type==='ALTA_GRUPO'?{groupCode:this.quickGroupCode(),groupSection:this.quickSection(),groupModality:this.quickModality(),groupFullGroup:`${this.activeCycle()?.code} ${this.quickProgram()} ${this.quickGroupCode()} ${this.quickSection()}`}:{}),
         title: action.label,
         detail,
-        cycle: this.activeCycle()?.code ?? 'Sin ciclo activo',
+        cycle,
         requestedBy: session.authUid,
         requestedByName: appUser.name,
         requestedByRole: appUser.role,
         requestedByPrograms: requestedPrograms,
       });
 
-      try {
-        await this.systemNotificationsRepository.create({
-          title: 'Nueva solicitud a Sistemas',
-          message: `${appUser.name} envio una solicitud: ${action.label}.`,
-          type: 'SOLICITUD_SISTEMAS',
-          entity: 'solicitudes_sistemas',
-          entityId: requestId,
-          actorId: appUser.id,
-          actorName: appUser.name,
-          actorRole: appUser.role,
-        });
-      } catch (notificationError) {
-        console.warn('La solicitud se guardo, pero no se pudo crear la notificacion auxiliar.', notificationError);
-      }
 
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Error desconocido';
@@ -682,6 +770,8 @@ export class DashboardPageComponent implements OnDestroy {
     }
 
     this.closeQuickRequest();
+    this.openQuickRequestMenu();
+    this.quickSuccess.set(action.type==='VINCULAR_GRUPO'?'Vínculo confirmado. No se generó una solicitud.':'Solicitud registrada. Puedes seguir su estado aquí.');
   }
 
   setAgendaScope(scope: AgendaScope): void {
@@ -1052,6 +1142,7 @@ export class DashboardPageComponent implements OnDestroy {
       PENDIENTE: 'Pendiente',
       EN_PROCESO: 'En proceso',
       ATENDIDA: 'Atendida',
+      CANCELADA:'Cancelada',
       RECHAZADA: 'Rechazada',
     };
 

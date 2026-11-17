@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, signal, ElementRef, viewChild, OnD
 import { FormsModule } from '@angular/forms';
 import { CycleScopePickerComponent } from './cycle-scope-picker.component';
 import { UserSessionService } from '../../../core/auth/user-session.service';
+import { demoDisplayName } from '../../../core/data/demo-display-name';
 import { AppUser, EffectiveLevel, ModuleAccess } from '../data/users.repository';
 import { SecurityService, SecurityDirectory, SecurityRecord, SECURITY_MODULES, MigrationPreview, InheritancePreview, UserDeletionPreview, UserDeletionResult } from '../data/security.service';
 
@@ -43,7 +44,7 @@ export class SecurityConsoleComponent implements OnDestroy {
       !this.hasText(user.baseRole) && !this.hasText(user.role) && 'perfil',
       !['Activo', 'Inactivo'].includes(user.status) && 'estado de la cuenta'].filter((value): value is string => !!value);
   }
-  personLabel(user: AppUser): string { return this.hasText(user.name) ? user.name : 'Registro de usuario incompleto'; }
+  personLabel(user: AppUser): string { return this.hasText(user.name) ? demoDisplayName(user.name, user.authUid, user.baseRole) : 'Registro de usuario incompleto'; }
   profileLabel(user: AppUser): string { return this.roleLabels[user.baseRole ?? ''] || (this.hasText(user.role) ? user.role : 'Perfil no informado'); }
   canViewPerson(user?: AppUser): boolean {
     const actor = this.session.session()?.appUser;
@@ -93,10 +94,15 @@ export class SecurityConsoleComponent implements OnDestroy {
   readonly moduleLabels: Record<string,string> = {dashboard:'Dashboard',usuarios:'Usuarios',ciclos:'Ciclos académicos',nomenclaturas:'Nomenclaturas',grupos:'Grupos',docentes:'Docentes',asignaturas:'Asignaturas',asignaciones:'Asignaciones',solicitudes:'Solicitudes',ligasMeet:'Ligas Meet',moodle:'Moodle',bitacora:'Bitácora'};
   levelLabel(level?: string): string { return level === 'EDIT' ? 'Consultar y editar' : level === 'VIEW' ? 'Consultar' : 'Sin acceso'; }
 
-  readonly baseRoles = ['COORDINACION_ACADEMICA', 'ALTA_DOCENTES', 'ADMIN_OPERATIVO', 'ADMIN_GENERAL', 'CUSTOM'] as const;
-  readonly roleLabels: Record<string, string> = { COORDINACION_ACADEMICA: 'Coordinación Académica', ALTA_DOCENTES: 'Alta de Docentes', ADMIN_OPERATIVO: 'Auxiliar de Sistemas', ADMIN_GENERAL: 'Administración de Sistemas', CUSTOM: 'Acceso personalizado', PENDING: 'Sin configurar' };
-  readonly capabilities = ['MANAGE_CUSTOM_ROLES', 'VALIDATE_TEACHERS', 'MANAGE_CYCLES', 'CONFIRM_MOODLE_UPDATE', 'MANAGE_MOODLE_TEMPLATES', 'RECOVER_DELETED_RECORDS', 'PURGE_CYCLE', 'OPERATE_EXCEPTIONAL_CHANGE', 'REQUEST_TEACHER_MOODLE_IDENTITY'];
-  readonly capabilityLabels: Record<string, string> = { MANAGE_USERS:'Administrar perfiles institucionales', MANAGE_CUSTOM_ROLE_DEFINITIONS:'Administrar definiciones de roles', MANAGE_SYSTEM_DELEGATIONS:'Administrar delegaciones', RESOLVE_AUX_ROLE_REVIEWS:'Resolver revisiones de roles', CORRECT_TEACHER_MOODLE_IDENTITY:'Corregir identidad docente', MANAGE_CUSTOM_ROLES: 'Asignar roles preaprobados', VALIDATE_TEACHERS: 'Validar docentes', MANAGE_CYCLES: 'Administrar ciclos', CONFIRM_MOODLE_UPDATE: 'Confirmar actualización Moodle', MANAGE_MOODLE_TEMPLATES: 'Administrar plantillas Moodle', RECOVER_DELETED_RECORDS: 'Recuperar registros (flujo posterior)', PURGE_CYCLE: 'Depurar ciclos (flujo posterior)', OPERATE_EXCEPTIONAL_CHANGE: 'Corrección extraordinaria', REQUEST_TEACHER_MOODLE_IDENTITY: 'Solicitar corrección de identidad docente (flujo posterior)' };
+  readonly baseRoles = ['COORDINACION_ACADEMICA', 'ALTA_DOCENTES', 'ADMIN_GENERAL', 'CUSTOM'] as const;
+  readonly roleLabels: Record<string, string> = { COORDINACION_ACADEMICA: 'Coordinación Académica', ALTA_DOCENTES: 'Alta de Docentes', ADMIN_OPERATIVO: 'Unificación pendiente', ADMIN_GENERAL: 'Sistemas', CUSTOM: 'Acceso personalizado', PENDING: 'Sin configurar' };
+  readonly capabilities = ['MANAGE_CUSTOM_ROLES', 'VALIDATE_TEACHERS', 'MANAGE_CYCLES', 'CONFIRM_MOODLE_UPDATE', 'MANAGE_MOODLE_TEMPLATES', 'VIEW_DELETED_ASSIGNMENTS', 'RECOVER_DELETED_RECORDS', 'PURGE_CYCLE', 'OPERATE_EXCEPTIONAL_CHANGE', 'REQUEST_TEACHER_MOODLE_IDENTITY', 'RESOLVE_ASSIGNMENT_DELETION', 'DELETE_LOADED_ASSIGNMENTS', 'CONFIRM_MOODLE_RETIREMENT', 'RECONCILE_RESTORED_MOODLE_COURSE'];
+  readonly capabilityLabels: Record<string, string> = { VIEW_DELETED_ASSIGNMENTS:'Consultar asignaciones eliminadas (archivo privado)', RESOLVE_ASSIGNMENT_DELETION:'Verificar y resolver bajas de asignaciones En revisión', MANAGE_USERS:'Administrar perfiles institucionales', MANAGE_CUSTOM_ROLE_DEFINITIONS:'Administrar definiciones de roles', MANAGE_SYSTEM_DELEGATIONS:'Administrar delegaciones', RESOLVE_AUX_ROLE_REVIEWS:'Resolver revisiones de roles', CORRECT_TEACHER_MOODLE_IDENTITY:'Corregir identidad docente', MANAGE_CUSTOM_ROLES: 'Asignar roles preaprobados', VALIDATE_TEACHERS: 'Validar docentes', MANAGE_CYCLES: 'Administrar ciclos', CONFIRM_MOODLE_UPDATE: 'Confirmar actualización Moodle', MANAGE_MOODLE_TEMPLATES: 'Administrar plantillas Moodle', RECOVER_DELETED_RECORDS: 'Restaurar asignaciones eliminadas (requiere consulta privada)', PURGE_CYCLE: 'Depurar ciclos (flujo posterior)', OPERATE_EXCEPTIONAL_CHANGE: 'Corrección extraordinaria', REQUEST_TEACHER_MOODLE_IDENTITY: 'Solicitar corrección de identidad docente (flujo posterior)' };
+  readonly retirementCapabilityLabels = Object.assign(this.capabilityLabels,{
+    DELETE_LOADED_ASSIGNMENTS:'Dar de baja asignaciones cargadas en Moodle',
+    CONFIRM_MOODLE_RETIREMENT:'Declarar retiro en Moodle (requiere consulta privada)',
+    RECONCILE_RESTORED_MOODLE_COURSE:'Confirmar conciliación de cursos tras restaurar',
+  });
   busy = false; error = ''; message = ''; reason = '';
   mode: 'user' | 'role' | 'delegation' | 'operation' | 'preview' | 'person' | 'reviews' | 'regularize' | 'inherit' | 'delete-user' | null = null;
   section: 'summary' | 'assignments' | 'delegations' | 'reviews' = 'summary';
@@ -247,8 +253,14 @@ export class SecurityConsoleComponent implements OnDestroy {
   userName(id?: string): string { const user = this.directory()?.usuarios.find(u => u.id === id); return user ? `${this.personLabel(user)} (${user.email || 'Correo no informado'})` : 'Perfil fuera de esta vista'; }
   roleName(id?: string): string { return this.directory()?.roles_personalizados.find(r => r.id === id)?.name ?? 'Rol conservado en historial'; }
   open(mode: 'user' | 'role' | 'delegation', record?: AppUser | SecurityRecord): void {
+    if (['delegation'].includes(mode)) return;
     if (mode === 'user' && record && !this.canEditPerson(record as AppUser)) return;
     if (!this.general() && (mode !== 'user' || !this.canAssignPerson(record as AppUser))) return;
+    if (mode === 'user' && (record as AppUser)?.baseRole === 'ADMIN_OPERATIVO') {
+      this.beginOperation({action:'unifySystems', targetId:record!.id, expectedRevision:record!.revision ?? 0, confirm:true}, this.personLabel(record as AppUser));
+      this.operation!.title = 'Unificar cuenta en Sistemas';
+      return;
+    }
     this.editIntent = this.general() ? 'profile' : 'assignment';
     this.selectedRoleId = ''; this.selectedUserId = mode === 'user' ? record?.id ?? '' : '';
     this.activeEditorSection = 'access-data';
@@ -324,6 +336,7 @@ export class SecurityConsoleComponent implements OnDestroy {
     if (this.busy) return;
 
     const impacts: Record<string,string> = {
+      unifySystems: 'Esta persona tendrá todas las facultades de Sistemas, con su misma cuenta. Se retirarán sus delegaciones vigentes y se conservarán su estado personal, historial y las asignaciones realizadas a terceros. No se reactiva una cuenta inactiva. Requiere autorización expresa de Sistemas.',
       applyInheritance: 'Copia exactamente la configuración revisada. No cambia identidad ni estado personal. Retira la configuración anterior si se autorizó reemplazo y conserva su historial. La vista previa vence en cinco minutos o al terminar la vigencia del origen; el servidor rechaza cambios posteriores.',
       deleteRole: 'La definición dejará de estar disponible para nuevas asignaciones; se conserva su historial. El servidor rechaza el retiro si tiene asignaciones vigentes.',
       approveMapping: 'Registra una correspondencia verificada. Para un perfil heredado inicia la transición temporal vigente de siete días; no sustituye la migración explícita.',

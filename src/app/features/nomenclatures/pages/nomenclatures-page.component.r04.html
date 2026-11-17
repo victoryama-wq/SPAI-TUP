@@ -1,0 +1,367 @@
+@if (!directoryReady()) {
+  <section class="form-note" [attr.aria-busy]="directoryReadState() === 'loading'" [attr.role]="directoryReadState() === 'error' || directoryReadState() === 'denied' ? 'alert' : 'status'">{{ directoryReadMessage() }}</section>
+} @else {
+<section class="nomenclatures-overview">
+  <section class="nomenclatures-header">
+    <div>
+      <span>{{ canManageNomenclatures() ? 'Catalogo operativo' : 'Consulta operativa' }}</span>
+      <h2>Nomenclaturas de programas</h2>
+      <p>
+        {{
+          canManageNomenclatures()
+            ? 'Administra abreviaturas actuales y nuevos planes para validar importaciones de grupos.'
+            : 'Consulta las abreviaturas y planes registrados para validar grupos y asignaciones.'
+        }}
+      </p>
+    </div>
+
+    @if (canManageNomenclatures()) {
+      <div class="header-actions">
+        <label class="secondary-action import-action" title="Cargar CSV" aria-label="Cargar CSV">
+          <svg class="csv-upload-icon" viewBox="0 0 48 48" aria-hidden="true">
+            <path class="document" d="M7 4h23l10 10v27H7z"></path>
+            <path class="fold" d="M30 4v10h10"></path>
+            <text x="19" y="27" text-anchor="middle">CSV</text>
+            <path class="upload-arrow" d="M34 45V35h-5l9-9 9 9h-5v10z"></path>
+          </svg>
+          <span class="icon-action-label">Cargar archivo</span>
+          <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" />
+        </label>
+        <button
+          class="icon-template-action"
+          type="button"
+          aria-label="Descargar plantilla CSV"
+          title="Descargar plantilla CSV"
+          (click)="downloadCsvTemplate()"
+        >
+          <svg class="csv-download-icon" viewBox="0 0 48 48" aria-hidden="true">
+            <path class="document" d="M7 4h23l10 10v27H7z"></path>
+            <path class="fold" d="M30 4v10h10"></path>
+            <text x="19" y="27" text-anchor="middle">CSV</text>
+            <path class="download-arrow" d="M34 23v10h-5l9 9 9-9h-5V23z"></path>
+          </svg>
+          <span class="icon-action-label">Plantilla</span>
+        </button>
+        <button class="primary-action" type="button" (click)="openForm()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>Nomenclatura</span>
+        </button>
+      </div>
+    } @else {
+      <div class="consultation-card">
+        <strong>Solo consulta</strong>
+      </div>
+    }
+
+    @if (csvImportMessage || csvImportErrors.length) {
+      <div class="import-feedback" [class.has-errors]="csvImportErrors.length">
+        @if (csvImportMessage) {
+          <strong>{{ csvImportMessage }}</strong>
+        }
+        @if (csvImportErrors.length) {
+          <strong>No se importo el CSV.</strong>
+          @for (error of csvImportErrors; track error) {
+            <span>{{ error }}</span>
+          }
+        }
+      </div>
+    }
+  </section>
+
+  <div class="summary-grid">
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"></path></svg></span>
+      <div><strong>{{ nomenclatures().length }}</strong><span>Nomenclaturas</span></div>
+    </article>
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+      <div><strong>{{ activeNomenclaturesCount() }}</strong><span>Activas</span></div>
+    </article>
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+      <div><strong>{{ inactiveNomenclaturesCount() }}</strong><span>Inactivas</span></div>
+    </article>
+    <article>
+      <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v4l3 2"></path><circle cx="12" cy="12" r="9"></circle></svg></span>
+      <div><strong>{{ usedNomenclaturesCount() }}</strong><span>Con uso histórico</span></div>
+    </article>
+  </div>
+</section>
+
+@if (isFormOpen && canManageNomenclatures()) {
+  <div class="modal-backdrop" role="presentation" (click)="closeForm()">
+    <section
+      class="form-panel modal-card"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="nomenclature-form-title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="panel-title">
+        <div>
+          <span>{{ modalEyebrow }}</span>
+          <h3 id="nomenclature-form-title">{{ modalTitle }}</h3>
+        </div>
+        <button class="icon-action" type="button" aria-label="Cerrar formulario" (click)="closeForm()">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <form [formGroup]="form" (ngSubmit)="saveNomenclature()" class="nomenclature-form">
+        <label>
+          <span>Abreviatura</span>
+          <input type="text" formControlName="abbreviation" placeholder="Ej. ADEM" />
+          @if (duplicateAbbreviation) {
+            <small class="field-error">La abreviatura ya existe en el catalogo.</small>
+          }
+        </label>
+
+        <label>
+          <span>Nombre del programa</span>
+          <input type="text" formControlName="programName" placeholder="Ej. Administracion y Finanzas" />
+        </label>
+
+        <label>
+          <span>Coordinador responsable</span>
+          <select formControlName="coordinator">
+            <option value="">Selecciona coordinador</option>
+            @for (coordinator of coordinatorOptions(); track coordinator.label) {
+              <option [value]="coordinator.value">{{ coordinator.label }}</option>
+            }
+          </select>
+          @if (coordinatorOptions().length === 0) {
+            <small class="field-help">Registra usuarios activos con rol de coordinacion para asignarlos aqui.</small>
+          }
+        </label>
+
+        <label>
+          <span>Estado del programa</span>
+          <select formControlName="programStatus">
+            @for (status of programStatuses; track status) {
+              <option [value]="status">{{ status }}</option>
+            }
+          </select>
+        </label>
+
+        <label>
+          <span>Nombre del plan</span>
+          <input type="text" formControlName="planName" placeholder="Ej. Plan 2023-2026" />
+        </label>
+
+        <label>
+          <span>Estado de abreviatura</span>
+          <select formControlName="status">
+            @for (status of nomenclatureStatuses; track status) {
+              <option [value]="status">{{ status }}</option>
+            }
+          </select>
+        </label>
+
+        <label class="full-field">
+          <span>Observaciones</span>
+          <select formControlName="notes">
+            @for (area of institutionalAreas; track area) {
+              <option [value]="area">{{ area }}</option>
+            }
+          </select>
+        </label>
+
+        <div class="form-note">
+          <strong>Regla de importacion</strong>
+          <span>Solo las abreviaturas activas seran validas para grupos nuevos. Las inactivas quedan para consulta historica.</span>
+        </div>
+
+        @if (saveError) {
+          <div class="form-error" role="alert">
+            {{ saveError }}
+          </div>
+        }
+
+        <div class="form-actions">
+          <button class="secondary-action" type="button" (click)="closeForm()">Cancelar</button>
+          <button class="primary-action" type="submit">{{ submitLabel }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
+
+<section class="table-panel" aria-label="Tabla de nomenclaturas">
+  <div class="panel-title">
+    <div>
+      <h3>Abreviaturas registradas</h3>
+    </div>
+
+    <form class="table-filter" role="search" (submit)="$event.preventDefault()">
+      <label>
+        <span>Buscar nomenclatura</span>
+        <input
+          type="search"
+          [value]="searchDraft()"
+          placeholder="Abreviatura, programa, estado, plan o coordinador"
+          aria-label="Buscar por abreviatura, programa, estado, plan o coordinador"
+          (input)="updateSearchDraft($event)"
+        />
+      </label>
+
+      @if (searchText()) {
+        <button class="secondary-action" type="button" (click)="clearSearch()">Limpiar</button>
+      }
+    </form>
+
+    @if (activeCycle(); as cycle) {
+      <aside class="directory-cycle-status" aria-label="Estado del ciclo activo">
+        <div class="directory-cycle-main">
+          <span class="directory-cycle-kicker">Ciclo activo</span>
+          <strong class="directory-cycle-code">{{ cycle.code }}</strong>
+        </div>
+        <span class="directory-cycle-divider" aria-hidden="true"></span>
+        <div class="directory-cycle-date">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M7 3v4M17 3v4M3 10h18"></path></svg>
+          <span>Cierre de captura</span>
+          <strong>{{ formatCycleDate(cycle.tentativeCaptureCloseAt) }}</strong>
+        </div>
+      </aside>
+    }
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Abreviatura</th>
+          <th>Nombre del programa</th>
+          <th>Estado del programa</th>
+          <th>Nombre del plan</th>
+          <th>Estado de abreviatura</th>
+          <th>Coordinador responsable</th>
+          <th>Observaciones</th>
+          @if (canManageNomenclatures()) {
+            <th>Acciones de Sistemas</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (nomenclature of paginatedNomenclatures(); track nomenclature.id) {
+          <tr>
+            <td><strong class="abbr-code">{{ nomenclature.abbreviation }}</strong></td>
+            <td>
+              <div class="stacked-cell">
+                <strong>{{ nomenclature.programName }}</strong>
+              </div>
+            </td>
+            <td>{{ programStatusFor(nomenclature) }}</td>
+            <td>
+              <div class="stacked-cell">
+                <strong>{{ nomenclature.planName }}</strong>
+              </div>
+            </td>
+            <td>
+              <span class="status-badge" [class.inactive]="nomenclature.status === 'INACTIVA'">
+                {{ nomenclature.status }}
+              </span>
+            </td>
+            <td>{{ coordinatorFor(nomenclature) }}</td>
+            <td>
+              <span class="notes">{{ nomenclature.notes || 'Sin observaciones' }}</span>
+            </td>
+            @if (canManageNomenclatures()) {
+              <td>
+                <div class="table-actions">
+                  <button
+                    class="edit-action icon-action"
+                    type="button"
+                    aria-label="Editar nomenclatura"
+                    title="Editar nomenclatura"
+                    (click)="editNomenclature(nomenclature)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+                    </svg>
+                  </button>
+                  <button
+                    class="text-action icon-action"
+                    type="button"
+                    [attr.aria-label]="statusActionLabel(nomenclature) + ' nomenclatura'"
+                    [title]="statusActionLabel(nomenclature)"
+                    (click)="toggleStatus(nomenclature)"
+                  >
+                    @if (nomenclature.status === 'ACTIVA') {
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M18.4 5.6 5.6 18.4M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z"></path>
+                      </svg>
+                    } @else {
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 6 9 17l-5-5"></path>
+                      </svg>
+                    }
+                  </button>
+                  <button
+                    class="danger-action icon-action"
+                    type="button"
+                    [disabled]="!canDelete(nomenclature)"
+                    aria-label="Eliminar nomenclatura"
+                    title="Eliminar nomenclatura"
+                    (click)="deleteNomenclature(nomenclature)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 6h18M8 6V4h8v2M9 10v8M15 10v8M5 6l1 16h12l1-16"></path>
+                    </svg>
+                  </button>
+                </div>
+              </td>
+            }
+          </tr>
+        } @empty {
+          <tr>
+            <td [attr.colspan]="tableColumnCount()">
+              <div class="empty-state">
+                <strong>{{ searchText() ? 'Sin resultados' : 'Sin nomenclaturas registradas' }}</strong>
+                <span>
+                  {{
+                    searchText()
+                      ? 'Ajusta la busqueda para consultar otras abreviaturas o programas.'
+                      : 'Sistemas debe cargarlas para preparar importaciones de grupos.'
+                  }}
+                </span>
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (filteredNomenclatures().length > 0) {
+    <div class="pagination-bar" aria-label="Paginacion de nomenclaturas">
+      <span>
+        Mostrando {{ paginationStart() }}-{{ paginationEnd() }} de {{ filteredNomenclatures().length }} nomenclaturas
+      </span>
+
+      <div class="pagination-controls">
+        <label>
+          <span>Por pagina</span>
+          <select [value]="pageSize" (change)="selectPageSize($event)">
+            @for (option of pageSizeOptions; track option) {
+              <option [value]="option">{{ option }}</option>
+            }
+          </select>
+        </label>
+
+        <button type="button" [disabled]="currentSafePage() === 1" (click)="goToPreviousPage()">
+          Anterior
+        </button>
+        <strong>{{ currentSafePage() }} / {{ totalNomenclaturePages() }}</strong>
+        <button type="button" [disabled]="currentSafePage() === totalNomenclaturePages()" (click)="goToNextPage()">
+          Siguiente
+        </button>
+      </div>
+    </div>
+  }
+</section>
+
+}

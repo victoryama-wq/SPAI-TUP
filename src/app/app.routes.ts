@@ -1,7 +1,23 @@
-import { Routes } from '@angular/router';
+import { Routes, UrlMatcher } from '@angular/router';
 import { moduleAccessGuard } from './core/auth/module-route-access';
 
+// Both views reuse the same workspace and keep its audit summary mounted.
+const auditWorkspaceMatcher: UrlMatcher = (segments) =>
+  segments[0]?.path === 'bitacora'
+    && (segments.length === 1 || (segments.length === 2 && segments[1].path === 'recuperacion'))
+    ? { consumed: segments }
+    : null;
+
 const moduleRoutes: Routes = [
+  // Old laboratory bookmarks return to the original, guarded product views.
+  // Their test harnesses/services remain in the repository, not in navigation.
+  {path:'ciclos/retiro-local',redirectTo:'/ciclos',pathMatch:'full'},
+  {path:'grupos/consulta',redirectTo:'/grupos',pathMatch:'full'},
+  {path:'asignaturas/consulta',redirectTo:'/asignaturas',pathMatch:'full'},
+  {path:'docentes/consulta',redirectTo:'/docentes',pathMatch:'full'},
+  {path:'nomenclaturas/consulta',redirectTo:'/nomenclaturas',pathMatch:'full'},
+  {path:'moodle/categorias/consulta',redirectTo:'/moodle',pathMatch:'full'},
+  {path:'moodle/plantillas/consulta',redirectTo:'/moodle',pathMatch:'full'},
   {
     path: '',
     loadComponent: () => import('./features/dashboard/pages/dashboard-page.component')
@@ -69,15 +85,22 @@ const moduleRoutes: Routes = [
     title: 'Moodle | SPAI TUP',
   },
   {
-    path: 'bitacora',
-    loadComponent: () => import('./features/audit/pages/audit-log-page.component')
-      .then((module) => module.AuditLogPageComponent),
-    title: 'Bitacora | SPAI TUP',
+    path: 'bitacora/recuperacion/ensayo',
+    redirectTo: '/bitacora/recuperacion',
+    pathMatch: 'full',
+  },
+  {
+    matcher: auditWorkspaceMatcher,
+    runGuardsAndResolvers: 'always',
+    loadComponent: () => import('./features/audit/pages/audit-workspace-page.component')
+      .then((module) => module.AuditWorkspacePageComponent),
+    title: 'Bitácora | SPAI TUP',
   },
 ];
 export const routes: Routes = [
   { path: 'acceso-restringido', loadComponent: () => import('./core/auth/access-restricted.component').then(m => m.AccessRestrictedComponent), title: 'Acceso restringido | SPAI TUP' },
-  ...moduleRoutes.map(route => ({ ...route, canActivate: [moduleAccessGuard] })),
+  // Redirects are resolved before guards; the destination retains its guard.
+  ...moduleRoutes.map(route => route.redirectTo !== undefined ? route : ({ ...route, canActivate: [moduleAccessGuard] })),
   { path: 'dashboard', redirectTo: '', pathMatch: 'full' },
   { path: '**', redirectTo: '' },
 ];

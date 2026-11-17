@@ -1,0 +1,27 @@
+<section class="groups-table-panel" aria-label="Consulta paginada de grupos">
+  <a class="secondary-action" routerLink="/grupos">Volver a grupos</a>
+  <h3>Consulta paginada de grupos</h3>
+  <div class="table-filters">
+    <label>Ciclo <input [(ngModel)]="cycle" placeholder="27-1" /></label>
+    <label>Programa <input [(ngModel)]="program" placeholder="ADM" /></label>
+    <label>Estado <select [(ngModel)]="status"><option value="">Todos</option><option value="Activo">Activo</option><option value="Inactivo">Inactivo</option></select></label>
+    <label>Inicio del grupo <input [(ngModel)]="prefix" placeholder="27-1 ADM" /></label>
+    <button class="secondary-action" type="button" [disabled]="loading()" (click)="apply()">Aplicar filtros</button>
+  </div>
+  @if (loading()) { <p role="status">Consultando grupos…</p> }
+  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="retry()">Reintentar</button></p> }
+  @if (total() !== null) {
+    <p>{{ total() }} grupos en la consulta autorizada.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Grupo</th><th>Ciclo</th><th>Programa</th><th>Estado</th></tr></thead>
+      <tbody>@for (row of rows(); track row.id) {
+        <tr><td>{{ row.fullGroup }}</td><td>{{ row.cycleCode }}</td><td>{{ row.programAbbreviation }}</td><td>{{ row.status }}</td></tr>
+      }</tbody>
+    </table></div>
+    <div class="pagination">
+      <button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Anterior</button>
+      <span>Página {{ page() }}</span>
+      <button type="button" [disabled]="loading() || !next()" (click)="following()">Siguiente</button>
+    </div>
+  }
+</section>

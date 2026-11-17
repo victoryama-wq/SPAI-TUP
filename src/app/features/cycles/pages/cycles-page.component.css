@@ -157,6 +157,14 @@ th {
 .cycles-overview .cycles-header p { color: #d5e8ff; font-size: 13px; line-height: 1.4; }
 .cycles-overview .cycles-header .primary-action { background: #ffffff; color: #0b3f8d; min-height: 40px; padding: 0 15px; }
 .cycles-overview .cycles-header .primary-action span { color: #0b3f8d; }
+.cycle-header-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.cycles-overview .cycles-header .cycle-header-actions .primary-action { font:inherit; font-size:12px; font-weight:900; letter-spacing:.08em; text-decoration:none; text-transform:uppercase; }
+@media (max-width: 520px) {
+  .cycle-header-actions { flex-wrap:nowrap; gap:6px; }
+  .cycles-overview .cycles-header .cycle-header-actions .primary-action { gap:5px; padding:0 8px; }
+  .cycles-overview .cycles-header .cycle-header-actions .primary-action span { font-size:10px; letter-spacing:.02em; }
+  .cycle-header-actions .primary-action svg { width:16px; height:16px; }
+}
 .cycles-overview .cycles-header { overflow:visible; }
 .cycles-overview:has(.new-cycle-control) { overflow:visible; }
 .cycles-overview .cycles-header .primary-action:disabled { background:#f8fafc; border:1px solid #e2e8f0; color:#94a3b8; cursor:not-allowed; pointer-events:none; }
@@ -811,3 +819,7 @@ th {
 .cycle-processing, .cycle-refresh { padding: .85rem 1rem; border: 1px solid #cddfff; border-radius: .65rem; background: #f4f8ff; color: #163958; }
 .cycle-refresh { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
 .cycle-refresh p { flex: 1 1 20rem; margin: 0; }
+.cycle-retirement-dialog{width:min(1050px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:0;border:1px solid #bdd0ef;border-radius:12px;background:#f8fbff;color:#15365d;box-shadow:0 24px 60px #07163c50}
+.cycle-retirement-dialog::backdrop{background:rgb(7 22 60 / .55)}
+.retirement-dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 24px;background:linear-gradient(115deg,#0b1e4b,#123e80);border-left:4px solid #26bdd7;color:#fff}
+.retirement-dialog-heading span{font-size:12px;font-weight:900;letter-spacing:.06em;color:#a9e6ff}.retirement-dialog-heading h3{margin:7px 0 0;color:#fff;font-size:24px}.retirement-dialog-heading button{border:1px solid #8cafd6;border-radius:8px;background:#264e83;color:#fff;width:40px;height:40px;font-size:25px;cursor:pointer}.retirement-dialog-intro{margin:20px 24px 0;line-height:1.5}.cycle-retirement-dialog spai-cycle-retirement-operator{margin:0 24px 24px}

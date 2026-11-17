@@ -1,7 +1,12 @@
-import { hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
+import {R04DeletionService} from '../../../core/data/r04-deletion.service';
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
+import {R03OperationNoticeComponent} from '../../../shared/r03-operation-notice.component';
+import {ConfirmationToastComponent} from '../../../shared/confirmation-toast.component';
+import { canOpenSystemsInbox, hasAccess, isSystems, hasCapability } from '../../users/data/module-permission.service';
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, linkedSignal, OnDestroy, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, linkedSignal, OnDestroy, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { UserSessionService } from '../../../core/auth/user-session.service';
 import { AuditLogRepository } from '../../../core/data/audit-log.repository';
 import { AssignmentChangeNotificationsRepository } from '../../../core/data/assignment-change-notifications.repository';
@@ -113,7 +118,7 @@ interface AssignmentStatusSummary {
 
 @Component({
   selector: 'spai-assignments-page',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink, R03OperationNoticeComponent, ConfirmationToastComponent],
   providers: [
     { provide: REMEMBER_ASSIGNMENT_CYCLE, useValue: true },
     AssignmentsRepository,
@@ -128,6 +133,88 @@ interface AssignmentStatusSummary {
   styleUrl: './assignments-page.component.css',
 })
 export class AssignmentsPageComponent implements OnDestroy {
+  readonly deletionFlow=inject(R04DeletionService);
+  deletionTarget:AcademicAssignment|null=null;deletionReason='';deletionError='';deletionConfirmed=false;deletionCycleRevision=0;
+  async requestReviewDeletion():Promise<void>{
+    const a=this.deletionTarget;if(!a)return;
+    const action=this.isLoadedDeletion(a)?'r04.delete.loaded':a.status==='EN_CAPTURA'?'r04.delete.capture':'r04.delete.request';
+    try{const ok=await this.deletionFlow.execute(action,{targetId:a.id,expectedRevision:a.revision||0,reason:this.deletionReason,
+      payload:action!=='r04.delete.request'?{confirmed:this.deletionConfirmed,expectedCycleRevision:this.deletionCycleRevision}:{}});
+      if(ok)await this.finishDeletion();
+    }catch(e){this.deletionError=String((e as Error).message);}
+  }
+  async recoverDeletionResult(retry:boolean){if(await (retry?this.deletionFlow.retry():this.deletionFlow.query()))await this.finishDeletion();}
+  private async finishDeletion(){this.deletionTarget=null;await this.operations.refreshAfterConfirmation(()=>this.assignmentsRepository.refreshFromServer(),'asignaciones');}
+  isLoadedDeletion(a:AcademicAssignment){return a.status==='CARGADO_MOODLE'||a.status==='VALIDADO';}
+  readonly refreshR03Query=()=>this.assignmentsRepository.refreshFromServer();
+  readonly operations=inject(R03OperationsService);
+  idModal:{item:AcademicAssignment;cycleRevision:number}|null=null;
+  proposedId=''; idReason=''; idError=''; idBusy=false;
+  idEditorNotice='';
+  private readonly editorInjector=inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly correctionInput=viewChild<ElementRef<HTMLInputElement>>('correctionInput');
+  private readonly correctionTrigger=viewChild<ElementRef<HTMLButtonElement>>('correctionTrigger');
+  private readonly editorClose=viewChild<ElementRef<HTMLButtonElement>>('editorClose');
+  canCorrectId(item:AcademicAssignment):boolean {
+    if(item.pendingDeletionRequestId||this.assignments().find(a=>a.id===item.id)?.pendingDeletionRequestId)return false;
+    const user=this.session()?.appUser, programs=user?.scope?.programs??[];
+    return this.canManageAssignments() && ['COORDINACION_ACADEMICA','ADMIN_GENERAL'].includes(user?.baseRole??'')
+      && (user?.baseRole==='ADMIN_GENERAL'||programs.includes('*')||programs.includes(item.program)) && !item.sourceAssignmentId && !item.deletedAt
+      && ['EN_CAPTURA','EN_REVISION','CARGADO_MOODLE'].includes(item.status)
+      && this.canCaptureAssignments() && this.assignmentCaptureAllowed(item);
+  }
+  openIdCorrection(item:AcademicAssignment):void {
+    if(!this.isAssignmentModalOpen || this.editingAssignmentId!==item.id || this.idModal || this.isSavingAssignment
+      || this.operations.unknown() || !this.canCorrectId(item))return;
+    if((item.revision??0)!==this.editingRevision){
+      this.idEditorNotice='La asignación cambió desde que abriste la edición. Vuelve a abrirla para revisar los datos actuales.';
+      return;
+    }
+    this.proposedId='';this.idReason='';this.idError='';
+    this.idModal={item:{...item},cycleRevision:this.activeCycle()?.revision??0};
+    afterNextRender(()=>this.correctionInput()?.nativeElement.focus(),{injector:this.editorInjector});
+  }
+  private returnToAssignmentEditor():void{
+    this.idModal=null;
+    afterNextRender(()=>{
+      const trigger=this.correctionTrigger()?.nativeElement;
+      (trigger && !trigger.disabled ? trigger : this.editorClose()?.nativeElement)?.focus();
+    },{injector:this.editorInjector});
+  }
+  closeIdCorrection():void{if(!this.idBusy)this.returnToAssignmentEditor();}
+  idFollowUpLabel(follow:NonNullable<AcademicAssignment['moodleIdFollowUp']>):string{
+    return follow.kind==='REVISION'?'Revisión pendiente':'Actualización pendiente en Moodle';
+  }
+  idFollowUpPath(item:AcademicAssignment):string|null{
+    const session=this.session(),user=session?.appUser;
+    if(canOpenSystemsInbox(user))return '/solicitudes';
+    return user?.baseRole==='COORDINACION_ACADEMICA' && hasAccess(user,'dashboard') && hasAccess(user,'solicitudes')
+      && item.lastMoodleIdCorrection?.actorId===session?.authUid ? '/' : null;
+  }
+  normalizedProposedId():string{return this.proposedId.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();}
+  async saveIdCorrection():Promise<void>{
+    const modal=this.idModal;if(!modal||this.idBusy||this.operations.unknown())return;
+    const item=modal.item, proposed=this.normalizedProposedId();
+    if(!proposed||proposed===item.moodleId.normalize('NFKC').trim().toLowerCase()||this.idReason.trim().length<4){
+      this.idError='Indica un ID distinto y un motivo de al menos cuatro caracteres.';return;
+    }
+    this.idBusy=true;this.idError='';
+    try{
+      const receipt=await this.operations.execute(this.operations.prepare('assignment.correctMoodleId',{targetId:item.id,expectedRevision:item.revision??0,
+        expectedCycleRevision:modal.cycleRevision,reason:this.idReason,payload:{moodleId:this.proposedId,previousId:item.moodleId,tab:this.modeTab()==='Especiales'?'ESPECIALES':'ORDINARIA'}}));
+      // Only this edit's receipt can advance the draft's precondition; a later
+      // snapshot may contain someone else's changes. Leave other draft fields alone.
+      this.assignmentForm.moodleId=proposed;
+      if(receipt.revision!==undefined)this.editingRevision=receipt.revision;
+      this.idEditorNotice='ID Moodle corregido. Los demás campos no se guardaron con esta operación.';
+      await this.operations.refreshAfterConfirmation(this.refreshR03Query,'asignaciones');
+      this.returnToAssignmentEditor();
+    }catch(e){this.idError=this.operations.unknown()?'Resultado desconocido. Cierra el formulario y consulta el mismo intento.':(e instanceof Error?e.message:'No se confirmó la corrección.');}
+    finally{this.idBusy=false;}
+  }
+  editingRevision=0;
+  operationReason='';
   private readonly assignmentsRepository = inject(AssignmentsRepository);
   private readonly auditLogRepository = inject(AuditLogRepository);
   private readonly assignmentChangeNotificationsRepository = inject(AssignmentChangeNotificationsRepository);
@@ -285,7 +372,13 @@ export class AssignmentsPageComponent implements OnDestroy {
 
   readonly activeCycle = this.assignmentsRepository.selectedCycle;
   readonly operativeCycle = this.cyclesRepository.activeCycle;
-  readonly cycleIssue = this.cyclesRepository.captureMessage;
+  // The preparation notice is dismissible; repository messages and capture guards remain authoritative.
+  readonly cycleIssue = computed(() => {
+    const message = this.cyclesRepository.captureMessage();
+    return message === 'Ciclo en Preparacion: captura académica ordinaria bloqueada.' ? '' : message;
+  });
+  private readonly preparationNoticesShown = new Set<string>();
+  private preparationNotice: ReturnType<ConfirmationDialogService['dialog']> = null;
   readonly consultableCycles = this.assignmentsRepository.consultableCycles;
   readonly cyclesReadState = this.cyclesRepository.readState;
   readonly cyclesReadMessage = this.cyclesRepository.readMessage;
@@ -296,7 +389,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   readonly selectableOperative = computed(() => this.consultableCycles().find(c => c.id === this.operativeCycle()?.id));
   readonly historicalCycles = computed(() => this.consultableCycles().filter(c => c.status === 'Cerrado'));
   retryCycles(): void { void this.cyclesRepository.refreshFromServer().catch(() => undefined); }
-  allowedCycle(code: string): boolean { const u=this.session()?.appUser; return u?.baseRole==='ADMIN_GENERAL' || Boolean(u?.scope?.cycles?.some(c=>c==='*'||c===code)); }
+  allowedCycle(code: string): boolean { return this.consultableCycles().some(c=>c.code===code); }
   selectCycle(event: Event): void { this.closeAssignmentModal(); this.currentPage.set(1); this.assignmentsRepository.selectCycle((event.target as HTMLSelectElement).value || null); }
   readonly historical = computed(() => this.activeCycle()?.status==='Cerrado');
   assignmentCaptureAllowed(assignment: AcademicAssignment): boolean {
@@ -311,12 +404,29 @@ export class AssignmentsPageComponent implements OnDestroy {
 
   constructor() {
     effect(() => {
+      const cycle = this.activeCycle();
+      const dialog = this.confirmationDialogService.dialog();
+      if (!this.cyclesReady() || cycle?.status !== 'Preparacion' || !this.canViewAssignments()
+        || dialog || this.preparationNoticesShown.has(cycle.id)) return;
+      // Remember the cycle for this panel visit, independently of snapshot/render refreshes.
+      this.preparationNoticesShown.add(cycle.id);
+      void this.confirmationDialogService.alert({
+        tone: 'warning',
+        title: 'Ciclo en preparación',
+        message: 'Puedes consultar la información disponible. La captura de asignaciones estará habilitada cuando el ciclo pase a Captura.',
+      });
+      this.preparationNotice = this.confirmationDialogService.dialog();
+    });
+    effect(() => {
       const code = this.activeCycle()?.code;
       if (this.isAssignmentModalOpen && this.assignmentForm.cycle !== code) this.closeAssignmentModal();
     });
   }
 
   ngOnDestroy(): void {
+    if (this.preparationNotice && this.confirmationDialogService.dialog() === this.preparationNotice) {
+      this.confirmationDialogService.cancel();
+    }
     this.clearFormMessageTimeout();
   }
 
@@ -699,6 +809,7 @@ export class AssignmentsPageComponent implements OnDestroy {
         || this.canModifyAssignment(assignment);
 
       return !this.isAssignmentDeleted(assignment)
+        && !assignment.pendingDeletionRequestId
         && assignment.id !== this.editingAssignmentId
         && assignment.cycle === this.assignmentForm.cycle
         && allowedOrigin
@@ -724,7 +835,7 @@ export class AssignmentsPageComponent implements OnDestroy {
         summary.capture += 1;
       } else if (status === 'EN_REVISION') {
         summary.review += 1;
-      } else if (status === 'CARGADO_MOODLE') {
+      } else if (status === 'CARGADO_MOODLE'&&!assignment.moodleRetirement?.requiresReconciliation) {
         summary.moodleLoaded += 1;
       }
     }
@@ -799,7 +910,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   });
 
   get modalTitle(): string {
-    return this.editingAssignmentId ? 'Editar asignacion' : 'Nueva asignacion';
+    return this.editingAssignmentId ? 'Editar asignación' : 'Nueva asignacion';
   }
 
   get submitLabel(): string {
@@ -860,6 +971,9 @@ export class AssignmentsPageComponent implements OnDestroy {
     }
 
     this.editingAssignmentId = assignment.id;
+    this.editingRevision=assignment.revision??0;
+    this.idEditorNotice='';
+    this.operationReason='';
     this.formErrors = [];
     this.formMessage = '';
     this.shareGroupSearch.set('');
@@ -881,7 +995,7 @@ export class AssignmentsPageComponent implements OnDestroy {
       englishLevel: this.englishLevelForAssignment(assignment),
       moodleId: assignment.moodleId,
       teacherMoodleUser: assignment.teacherMoodleUser,
-      status: 'EN_CAPTURA',
+      status: assignment.status,
       observations: assignment.observations,
       shared: sharedGroups.length > 0,
       sourceAssignmentId: '',
@@ -899,74 +1013,13 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   async deleteAssignment(assignment: AcademicAssignment): Promise<void> {
-    if (!this.canDeleteAssignment(assignment)) {
-      return;
-    }
-
-    if (this.isSharedFromAnotherCoordination(assignment)) {
+    if(!this.canDeleteAssignment(assignment))return;
+    if(assignment.status==='EN_CAPTURA'&&this.isSharedFromAnotherCoordination(assignment)){
       await this.removeSharedParticipation(assignment);
       return;
     }
-
-    const assignmentsToDelete = this.assignmentsToDelete(assignment);
-    const relatedCount = assignmentsToDelete.length;
-    const confirmed = await this.confirmationDialogService.confirm({
-      title: relatedCount > 1 ? 'Eliminar clase compartida' : 'Eliminar asignacion',
-      message: relatedCount > 1
-        ? `Esta asignacion tiene ${relatedCount - 1} grupo(s) compartido(s). Se eliminaran ${relatedCount} registros relacionados.`
-        : `Se eliminara la asignacion ${assignment.moodleId} para ${this.isSpecialAssignment(assignment) ? 'caso especial' : assignment.group}.`,
-      confirmLabel: 'Eliminar',
-      cancelLabel: 'Cancelar',
-      tone: 'danger',
-    });
-
-    if (!confirmed || !this.canDeleteAssignment(assignment)) {
-      return;
-    }
-
-    const actor = this.actorData();
-
-    try {
-      await this.assignmentsRepository.deleteAssignments(
-        assignmentsToDelete.map((item) => item.id),
-        {
-          deletedBy: actor.createdBy,
-          deletedByName: actor.createdByName,
-          deletedByRole: actor.createdByRole,
-        },
-      );
-      this.showTemporaryFormMessage(relatedCount > 1
-        ? `${relatedCount} asignaciones relacionadas eliminadas correctamente.`
-        : 'Asignacion eliminada correctamente.');
-      this.formErrors = [];
-
-      await this.auditLogRepository.register({
-        module: 'Asignaciones',
-        action: relatedCount > 1 ? 'ASIGNACIONES_COMPARTIDAS_ELIMINADAS' : 'ASIGNACION_ELIMINADA',
-        description: relatedCount > 1
-          ? `Se eliminaron ${relatedCount} asignaciones relacionadas con una clase compartida.`
-          : `Se elimino la asignacion ${assignment.moodleId} para ${this.isSpecialAssignment(assignment) ? 'caso especial' : assignment.group}.`,
-        user: actor.createdByName,
-        userRole: actor.createdByRole,
-        entity: 'asignaciones',
-        entityId: assignment.id,
-        metadata: {
-          deletedAssignmentIds: assignmentsToDelete.map((item) => item.id),
-          cycle: assignment.cycle,
-          moodleId: assignment.moodleId,
-          shared: this.isSharedInTable(assignment),
-        },
-      });
-      this.flushNotificationTasks(this.notifySystemsAboutAcademicAssignmentDeletion(
-        actor,
-        assignment,
-        assignmentsToDelete,
-      ));
-    } catch (error) {
-      console.error('No se pudo eliminar la asignacion', error);
-      this.formMessage = '';
-      this.formErrors = ['No se pudo eliminar la asignacion. Revisa permisos e intenta de nuevo.'];
-    }
+    this.deletionTarget=assignment;this.deletionReason='';this.deletionError='';this.deletionConfirmed=false;
+    this.deletionCycleRevision=this.activeCycle()?.revision??0;
   }
 
   closeAssignmentModal(): void {
@@ -999,7 +1052,7 @@ export class AssignmentsPageComponent implements OnDestroy {
     if (currentEditingAssignment && this.requiresMoodleLoadedChangeConfirmation(currentEditingAssignment)) {
       const confirmed = await this.confirmationDialogService.confirm({
         title: 'Advertencia',
-        message: 'Este curso ya se encuentra cargado en Moodle. La Coordinación de Sistemas ya realizó la revisión del curso anteriormente.\n\n¿Estás seguro de que deseas realizar estos cambios? Cualquier cambio realizado en SPAI a un curso ya cargado puede verse reflejado en Moodle en un lapso máximo de 24 horas.',
+        message: 'Este curso ya se encuentra cargado en Moodle. La Coordinación de Sistemas ya realizó la revisión del curso anteriormente.\n\n¿Estás seguro de que deseas realizar estos cambios? Los cambios dejarán una conciliación Moodle pendiente. SPAI no confirma ni realiza automáticamente una actualización externa.',
         confirmLabel: 'Aceptar cambios',
         cancelLabel: 'Cancelar',
       });
@@ -1084,6 +1137,8 @@ export class AssignmentsPageComponent implements OnDestroy {
 
       const basePayload: UpsertAssignmentPayload = {
         id: this.editingAssignmentId,
+        expectedRevision:this.editingRevision,
+        reason:this.operationReason,
         cycle: this.assignmentForm.cycle,
         program,
         group: this.groupForPayload(group),
@@ -1105,89 +1160,7 @@ export class AssignmentsPageComponent implements OnDestroy {
       };
       const assignmentId = await this.assignmentsRepository.upsertAssignment(basePayload);
       const createdAssignmentIds = this.editingAssignmentId ? [] : [assignmentId];
-      const sharedNotificationTasks: Promise<unknown>[] = [
-        ...this.notifySystemsAboutAcademicAssignmentChanges(currentAssignment, actor, basePayload, group?.fullGroup ?? ''),
-      ];
-
-      if (this.assignmentForm.shared && !this.assignmentForm.special && shareGroups.length) {
-        for (const shareGroup of shareGroups) {
-          sharedNotificationTasks.push(
-            ...this.notifyAcademicCoordinatorsAboutSharedClass(
-              actor,
-              assignmentId,
-              basePayload.cycle,
-              subject.subjectId,
-              subject.name,
-              group?.fullGroup ?? '',
-              shareGroup,
-              this.selectedTeacherName(),
-              wasEditing,
-            ),
-          );
-
-          if (!previousSharedGroups.has(shareGroup.fullGroup.trim().toUpperCase())) {
-            sharedNotificationTasks.push(
-              this.firestoreSafeNotificationTask(this.notifySystemsAboutSharedClass(
-                actor,
-                assignmentId,
-                basePayload.cycle,
-                subject.subjectId,
-                subject.name,
-                group?.fullGroup ?? '',
-                shareGroup.fullGroup,
-                this.selectedTeacherName(),
-                wasEditing,
-              )),
-            );
-          }
-
-          this.auditLogRepository.register({
-            module: 'Asignaciones',
-            action: this.editingAssignmentId ? 'ASIGNACION_COMPARTIDA_EDITADA' : 'ASIGNACION_COMPARTIDA_CREADA',
-            description: `Se compartio la asignacion ${subject.subjectId} de ${group?.fullGroup} con ${shareGroup.fullGroup}.`,
-            user: actor.createdByName,
-            userRole: actor.createdByRole,
-            entity: 'asignaciones',
-            entityId: assignmentId,
-            metadata: {
-              cycle: basePayload.cycle,
-              program: basePayload.program,
-              originalProgram: shareGroup.programAbbreviation,
-              group: shareGroup.fullGroup,
-              subjectId: basePayload.subjectId,
-              moodleId: this.assignmentsRepository.normalizeMoodleId(basePayload.moodleId),
-              status: basePayload.status,
-              shared: basePayload.shared,
-              sharedGroups: basePayload.sharedGroups ?? [],
-              sharedPrograms: basePayload.sharedPrograms ?? [],
-            },
-          });
-        }
-      }
-
-      this.auditLogRepository.register({
-        module: 'Asignaciones',
-        action: this.editingAssignmentId ? 'ASIGNACION_EDITADA' : 'ASIGNACION_CREADA',
-        description: `Se guardo la asignacion ${subject.subjectId} para ${this.assignmentForm.special ? 'caso especial' : group?.fullGroup}.`,
-        user: actor.createdByName,
-        userRole: actor.createdByRole,
-        entity: 'asignaciones',
-        entityId: assignmentId,
-        metadata: {
-          cycle: basePayload.cycle,
-          program: basePayload.program,
-          originalProgram: selectedProgram,
-          group: basePayload.group,
-          subjectId: basePayload.subjectId,
-          moodleId: this.assignmentsRepository.normalizeMoodleId(basePayload.moodleId),
-          status: basePayload.status,
-          shared: basePayload.shared,
-          sharedGroups: basePayload.sharedGroups ?? [],
-          sharedPrograms: basePayload.sharedPrograms ?? [],
-        },
-      });
-
-      this.flushNotificationTasks(sharedNotificationTasks);
+      await this.operations.refreshAfterConfirmation(()=>this.assignmentsRepository.refreshFromServer(),'asignaciones');
       const successMessage = continueAdding && !wasEditing
         ? 'Asignacion confirmada en Firestore. Puedes capturar la siguiente.'
         : this.editingAssignmentId
@@ -1272,41 +1245,16 @@ export class AssignmentsPageComponent implements OnDestroy {
         sharedGroups,
         sharedPrograms,
         studentEnrollments: nextAssignment.studentEnrollments,
+        expectedRevision:this.editingRevision,
+        reason:this.operationReason,
         updatedBy: actor.createdBy,
         updatedByName: actor.createdByName,
         updatedByRole: actor.createdByRole,
       });
-      await this.assignmentsRepository.refreshFromServer();
-
-      await this.auditLogRepository.register({
-        module: 'Asignaciones',
-        action: 'ASIGNACION_OPERATIVA_EDITADA',
-        description: `${isSystemsEdit ? 'Sistemas' : 'Coordinacion'} actualizo docente, grupo base, grupos compartidos o matrículas adicionales de ${currentAssignment.subjectId}.`,
-        user: actor.createdByName,
-        userRole: actor.createdByRole,
-        entity: 'asignaciones',
-        entityId: currentAssignment.id,
-        metadata: {
-          cycle: currentAssignment.cycle,
-          previousGroup: currentAssignment.group,
-          nextGroup: nextAssignment.group,
-          previousTeacher: currentAssignment.teacherMoodleUser,
-          nextTeacher: nextAssignment.teacherMoodleUser,
-          previousSharedGroups: this.assignmentSharedGroups(currentAssignment),
-          nextSharedGroups: sharedGroups,
-          previousStudentEnrollments: currentAssignment.studentEnrollments,
-          nextStudentEnrollments: nextAssignment.studentEnrollments,
-        },
-      });
-      this.flushNotificationTasks(this.notifySystemsAboutAcademicAssignmentChanges(
-        currentAssignment,
-        actor,
-        nextAssignment,
-        nextAssignment.group,
-      ));
+      await this.operations.refreshAfterConfirmation(()=>this.assignmentsRepository.refreshFromServer(),'asignaciones');
       this.showTemporaryFormMessage(isSystemsEdit
         ? 'Cambios operativos confirmados en Firestore.'
-        : 'Cambios operativos confirmados en Firestore. Sistemas fue notificado.');
+        : 'Cambios operativos confirmados en Firestore. Notificación interna en proceso.');
       this.closeAssignmentModal();
     } catch (error) {
       console.error('No se pudo actualizar la asignacion operativa', error);
@@ -1336,46 +1284,14 @@ export class AssignmentsPageComponent implements OnDestroy {
     try {
       await this.assignmentsRepository.updateAssignmentAdditionalEnrollments(currentAssignment.id, {
         studentEnrollments: nextStudentEnrollments,
+        expectedRevision:this.editingRevision,
+        reason:this.operationReason,
         updatedBy: actor.createdBy,
         updatedByName: actor.createdByName,
         updatedByRole: actor.createdByRole,
       });
-      await this.assignmentsRepository.refreshFromServer();
-
-      await this.auditLogRepository.register({
-        module: 'Asignaciones',
-        action: 'ASIGNACION_MATRICULAS_ADICIONALES_EDITADAS',
-        description: `Coordinacion actualizo matrículas adicionales de ${currentAssignment.subjectId} desde el catálogo global.`,
-        user: actor.createdByName,
-        userRole: actor.createdByRole,
-        entity: 'asignaciones',
-        entityId: currentAssignment.id,
-        metadata: {
-          cycle: currentAssignment.cycle,
-          moodleId: currentAssignment.moodleId,
-          subjectId: currentAssignment.subjectId,
-          previousStudentEnrollments: currentAssignment.studentEnrollments,
-          nextStudentEnrollments,
-          scope: 'CATALOGO_GLOBAL',
-        },
-      });
-      this.flushNotificationTasks(this.notifySystemsAboutAcademicAssignmentChanges(
-        currentAssignment,
-        actor,
-        {
-          cycle: currentAssignment.cycle,
-          group: currentAssignment.group,
-          subjectId: currentAssignment.subjectId,
-          subjectName: currentAssignment.subjectName,
-          moodleId: currentAssignment.moodleId,
-          teacherMoodleUser: currentAssignment.teacherMoodleUser,
-          teacherName: currentAssignment.teacherName,
-          sharedGroups: this.assignmentSharedGroups(currentAssignment),
-          studentEnrollments: nextStudentEnrollments,
-        },
-        currentAssignment.group,
-      ));
-      this.showTemporaryFormMessage('Matrículas adicionales confirmadas en Firestore. Sistemas fue notificado.');
+      await this.operations.refreshAfterConfirmation(()=>this.assignmentsRepository.refreshFromServer(),'asignaciones');
+      this.showTemporaryFormMessage('Matrículas adicionales confirmadas en Firestore. Notificación interna en proceso.');
       this.closeAssignmentModal();
     } catch (error) {
       console.error('No se pudieron actualizar las matrículas adicionales', error);
@@ -1386,94 +1302,21 @@ export class AssignmentsPageComponent implements OnDestroy {
     }
   }
 
-  private async removeSharedParticipation(assignment: AcademicAssignment): Promise<void> {
-    const userSharedGroups = this.assignmentSharedGroupsForCurrentUser(assignment);
-
-    if (!userSharedGroups.length) {
-      return;
-    }
-
-    const confirmed = await this.confirmationDialogService.confirm({
-      title: 'Retirar clase compartida',
-      message: `Se retirara tu grupo de esta clase compartida.\nGrupo base: ${assignment.group}.\nGrupos a retirar:\n- ${userSharedGroups.join('\n- ')}`,
-      confirmLabel: 'Retirar',
-      cancelLabel: 'Cancelar',
-      tone: 'danger',
-    });
-
-    if (!confirmed || !this.canDeleteAssignment(assignment)) {
-      return;
-    }
-
-    const actor = this.actorData();
-    const remainingSharedGroups = this.assignmentSharedGroups(assignment)
-      .filter((group) => !userSharedGroups.includes(group));
-
-    try {
-      await this.assignmentsRepository.upsertAssignment({
-        id: assignment.id,
-        cycle: assignment.cycle,
-        program: assignment.program,
-        group: assignment.group,
-        subjectId: assignment.subjectId,
-        subjectName: assignment.subjectName,
-        moodleId: assignment.moodleId,
-        teacherMoodleUser: assignment.teacherMoodleUser,
-        teacherName: assignment.teacherName,
-        status: assignment.status,
-        observations: assignment.observations,
-        assignmentType: assignment.assignmentType,
-        shared: remainingSharedGroups.length > 0,
-        sourceAssignmentId: '',
-        sharedGroups: remainingSharedGroups,
-        sharedPrograms: this.sharedProgramsForGroups(remainingSharedGroups),
-        special: this.isSpecialAssignment(assignment),
-        studentEnrollments: assignment.studentEnrollments,
-        ...actor,
-      });
-      void this.assignmentsRepository.refreshFromServer().catch((error) => {
-        console.warn('La clase compartida se actualizo, pero no se pudo refrescar la vista desde servidor.', error);
-      });
-      this.showTemporaryFormMessage('Clase compartida retirada correctamente.');
-      this.formErrors = [];
-
-      await this.auditLogRepository.register({
-        module: 'Asignaciones',
-        action: 'ASIGNACION_COMPARTIDA_RETIRADA',
-        description: `Se retiro la participacion compartida de ${userSharedGroups.join(', ')} en la asignacion ${assignment.subjectId}.`,
-        user: actor.createdByName,
-        userRole: actor.createdByRole,
-        entity: 'asignaciones',
-        entityId: assignment.id,
-        metadata: {
-          cycle: assignment.cycle,
-          moodleId: assignment.moodleId,
-          removedGroups: userSharedGroups,
-          remainingSharedGroups,
-        },
-      });
-      this.flushNotificationTasks(this.notifySystemsAboutAcademicAssignmentChanges(
-        assignment,
-        actor,
-        {
-          cycle: assignment.cycle,
-          group: assignment.group,
-          subjectId: assignment.subjectId,
-          subjectName: assignment.subjectName,
-          moodleId: assignment.moodleId,
-          teacherMoodleUser: assignment.teacherMoodleUser,
-          teacherName: assignment.teacherName,
-          sharedGroups: remainingSharedGroups,
-        },
-        assignment.group,
-      ));
-    } catch (error) {
-      console.error('No se pudo retirar la clase compartida', error);
-      this.formMessage = '';
-      this.formErrors = [`No se pudo retirar la clase compartida. ${this.readFirebaseMessage(error)}`];
-    }
+  private async removeSharedParticipation(assignment:AcademicAssignment):Promise<void>{
+    const groups=this.assignmentSharedGroupsForCurrentUser(assignment);
+    if(!groups.length)return;
+    // One group per confirmation: no partial batch and no authority over a foreign group.
+    const group=groups[0];
+    const confirmed=await this.confirmationDialogService.confirm({title:'Retirar vínculo',
+      message:`Retirar únicamente ${group} de ${assignment.group}. Se conservan la clase base y los demás vínculos.`,
+      confirmLabel:'Retirar',cancelLabel:'Cancelar',tone:'danger'});
+    if(!confirmed)return;
+    try{
+      await this.assignmentsRepository.unlinkGroup({...assignment},group,'Retiro de participación confirmado por su coordinación');
+      await this.operations.refreshAfterConfirmation(()=>this.assignmentsRepository.refreshFromServer(),'asignaciones');
+      this.showTemporaryFormMessage('Retiro confirmado. La carga Moodle se conserva.');
+    }catch(e){this.formErrors=[this.readFirebaseMessage(e)];}
   }
-
   updateSearchQuery(event: Event): void {
     this.searchQuery.set((event.target as HTMLInputElement).value);
     this.resetPagination();
@@ -1529,8 +1372,21 @@ export class AssignmentsPageComponent implements OnDestroy {
     this.searchQuery.set('');
   }
 
-  downloadAssignmentsReport(): void {
+  async downloadAssignmentsReport(): Promise<void> {
     if (!this.assignmentsReady() || !this.canViewAssignments()) return;
+    const cycle = this.activeCycleCode();
+    const owner = this.session();
+    try {
+      await this.assignmentsRepository.refreshFromServer();
+    } catch {
+      this.showTemporaryFormMessage('No se generó el reporte: no se pudo confirmar la información vigente con el servidor.');
+      return;
+    }
+    if (this.destroyRef.destroyed) return;
+    if (owner !== this.session() || cycle !== this.activeCycleCode() || !this.assignmentsReady() || !this.canViewAssignments()) {
+      this.showTemporaryFormMessage('La sesión o el ciclo cambiaron. Revisa la selección antes de generar el reporte.');
+      return;
+    }
     const assignments = this.reportAssignments();
 
     if (!assignments.length) {
@@ -2117,6 +1973,7 @@ export class AssignmentsPageComponent implements OnDestroy {
 
   toggleShareGroup(group: string, checked: boolean): void {
     const normalizedGroup = group.trim().toUpperCase();
+    if (checked && this.isShareGroupDisabled(normalizedGroup)) return;
     const selectedGroups = new Set(this.assignmentForm.shareGroups);
 
     if (checked) {
@@ -2129,10 +1986,6 @@ export class AssignmentsPageComponent implements OnDestroy {
 
     this.assignmentForm.shareGroups = Array.from(selectedGroups);
 
-    if (checked && this.assignmentForm.shareGroups.length > this.assignmentForm.sharedGroupCount) {
-      this.assignmentForm.sharedGroupCount = this.normalizeSharedGroupCount(this.assignmentForm.shareGroups.length);
-    }
-
     this.syncSharedGroups();
   }
 
@@ -2141,7 +1994,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   isShareGroupDisabled(group: string): boolean {
-    const maxSelectableGroups = Math.min(this.sharedGroupOptions().length, MAX_SHARED_GROUPS);
+    const maxSelectableGroups = Math.min(this.sharedGroupOptions().length, MAX_SHARED_GROUPS, Math.max(0, this.assignmentForm.sharedGroupCount));
 
     return this.isShareGroupLocked(group)
       || (
@@ -2164,6 +2017,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   statusClass(status: AssignmentStatus, assignment?: AcademicAssignment): string {
+    if(assignment?.moodleRetirement?.requiresReconciliation)return 'en_revision';
     return this.displayAssignmentStatus(status, assignment).toLowerCase();
   }
 
@@ -2172,6 +2026,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   statusLabel(status: AssignmentStatus, assignment?: AcademicAssignment): string {
+    if(assignment?.moodleRetirement?.requiresReconciliation)return 'Conciliación Moodle pendiente';
     const labels: Record<AssignmentStatus, string> = {
       EN_CAPTURA: 'En captura',
       EN_REVISION: 'En revision',
@@ -2226,6 +2081,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   canEditAssignment(assignment: AcademicAssignment): boolean {
+    if(assignment.pendingDeletionRequestId)return false;
     if (!this.assignmentsReady() || !this.assignmentCaptureAllowed(assignment)) return false;
     const user = this.session()?.appUser;
     if (!hasAccess(user, 'asignaciones', true)) return false;
@@ -2267,18 +2123,33 @@ export class AssignmentsPageComponent implements OnDestroy {
     return this.isAcademicCoordinatorOperationalEdit() || this.isSystemsOperationalEdit();
   }
 
-  hasLockedAssignmentIdentity(): boolean {
-    return this.editingAssignmentId !== null
-      && (this.isAcademicCoordinatorOperationalEdit()
-        || this.isAcademicCoordinatorEnrollmentOnlyEdit()
-        || this.isSystemsOperationalEdit());
+  reviewDeletionGuidance(assignment: AcademicAssignment): string {
+    if (!this.isSystemsUser() || assignment.status !== 'EN_REVISION' || !this.assignmentCaptureAllowed(assignment)) return '';
+    if (assignment.pendingDeletionRequestId) return 'Baja ya solicitada. Verifica y resuelve en Solicitudes → Seguimiento de bajas.';
+    if (assignment.sourceAssignmentId) return 'Es un vínculo de otra asignación. La baja se solicita desde la asignación base.';
+    return 'En revisión: Coordinación solicita la baja. Sistemas verifica y resuelve en Solicitudes → Seguimiento de bajas.';
   }
 
   canDeleteAssignment(assignment: AcademicAssignment): boolean {
+    if(assignment.pendingDeletionRequestId)return false;
     if (!this.assignmentCaptureAllowed(assignment)) return false;
-    return hasAccess(this.session()?.appUser, 'asignaciones', true)
-      && (hasCapability(this.session()?.appUser, 'OPERATE_EXCEPTIONAL_CHANGE') || (this.session()?.appUser?.baseRole === 'COORDINACION_ACADEMICA' && assignment.assignmentType === 'ESPECIAL'))
-      && this.canModifyAssignment(assignment);
+    if(assignment.status==='EN_REVISION')return !assignment.pendingDeletionRequestId&&!assignment.sourceAssignmentId&&this.session()?.appUser?.baseRole==='COORDINACION_ACADEMICA'&&hasAccess(this.session()?.appUser,'asignaciones',true)&&Boolean(this.session()?.appUser?.scope?.programs?.some(p=>p==='*'||p===assignment.program));
+    if(this.isLoadedDeletion(assignment)){
+      const user=this.session()?.appUser;
+      return !assignment.sourceAssignmentId&&!assignment.moodleRetirement?.requiresReconciliation
+        && (user?.baseRole==='ADMIN_GENERAL'||user?.baseRole==='ADMIN_OPERATIVO')
+        && hasAccess(user,'asignaciones',true)&&hasCapability(user,'DELETE_LOADED_ASSIGNMENTS')
+        && Boolean(user?.baseRole==='ADMIN_GENERAL'||user?.scope?.programs?.some(p=>p==='*'||p===assignment.program));
+    }
+    const session=this.session(), user=session?.appUser;
+    if(assignment.status!=='EN_CAPTURA'||assignment.sourceAssignmentId||!hasAccess(user,'asignaciones',true))return false;
+    if(user?.baseRole==='COORDINACION_ACADEMICA'){
+      if(this.isSharedFromAnotherCoordination(assignment))return this.assignmentSharedGroupsForCurrentUser(assignment).length>0;
+      const ownsProgram=user.scope?.programs?.some(p=>p==='*'||p===assignment.program);
+      const shared=assignment.shared||(assignment.sharedGroups?.length??0)>0;
+      return Boolean(ownsProgram&&(!shared||assignment.createdBy===session?.authUid));
+    }
+    return hasCapability(user,'OPERATE_EXCEPTIONAL_CHANGE')&&this.canModifyAssignment(assignment);
   }
 
   private sharedBaseAssignmentId(assignment: AcademicAssignment): string {
@@ -2350,16 +2221,6 @@ export class AssignmentsPageComponent implements OnDestroy {
     );
   }
 
-  private assignmentsToDelete(assignment: AcademicAssignment): AcademicAssignment[] {
-    if (assignment.sharedGroups?.length || assignment.sourceAssignmentId) {
-      return [assignment];
-    }
-
-    const sharedDestinations = this.sharedDestinationAssignments(assignment);
-
-    return sharedDestinations.length ? [assignment, ...sharedDestinations] : [assignment];
-  }
-
   private wasAssignmentCreatedByCurrentUser(assignment: AcademicAssignment): boolean {
     const session = this.session();
     const appUser = session?.appUser;
@@ -2388,6 +2249,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   private canModifyAssignment(assignment: AcademicAssignment): boolean {
+    if(assignment.pendingDeletionRequestId)return false;
     const user = this.session()?.appUser;
     return user?.baseRole === 'ADMIN_GENERAL' || (
       (user?.scope?.programs ?? []).some(program => program === '*' || program === assignment.program)
@@ -4396,34 +4258,6 @@ export class AssignmentsPageComponent implements OnDestroy {
       type: 'ASIGNACION_MODIFICADA',
       entity: 'asignaciones',
       entityId: previousAssignment.id,
-      actorId: actor.createdBy,
-      actorName: actor.createdByName,
-      actorRole: actor.createdByRole,
-    }))];
-  }
-
-  private notifySystemsAboutAcademicAssignmentDeletion(
-    actor: Pick<UpsertAssignmentPayload, 'createdBy' | 'createdByName' | 'createdByRole' | 'createdByPrograms'>,
-    assignment: AcademicAssignment,
-    deletedAssignments: AcademicAssignment[],
-  ): Promise<unknown>[] {
-    if (!this.isAcademicCoordinationRole(actor.createdByRole) || !this.assignmentChangeNotificationsRepository.enabled()) {
-      return [];
-    }
-
-    const affectedGroups = Array.from(new Set(
-      deletedAssignments
-        .map((item) => this.assignmentGroupName(item.group))
-        .filter(Boolean),
-    ));
-    const deletedCount = deletedAssignments.length;
-
-    return [this.firestoreSafeNotificationTask(this.systemNotificationsRepository.create({
-      title: 'Asignación eliminada por Coordinación',
-      message: `${actor.createdByName} eliminó ${deletedCount > 1 ? `${deletedCount} asignaciones relacionadas` : 'una asignación'}: ${assignment.subjectId} - ${assignment.subjectName} (ID Moodle ${assignment.moodleId}, ciclo ${assignment.cycle}). Grupo(s) afectado(s): ${affectedGroups.join(', ') || 'caso especial'}.`,
-      type: 'ASIGNACION_MODIFICADA',
-      entity: 'asignaciones',
-      entityId: assignment.id,
       actorId: actor.createdBy,
       actorName: actor.createdByName,
       actorRole: actor.createdByRole,

@@ -1,0 +1,24 @@
+<section class="catalog-page" [attr.aria-label]="kind === 'categorias' ? 'Consulta paginada de categorías' : kind === 'plantillas' ? 'Consulta paginada de plantillas' : 'Consulta paginada de nomenclaturas'">
+  <a [routerLink]="kind === 'nomenclaturas' ? '/nomenclaturas' : '/moodle'" [queryParams]="kind === 'nomenclaturas' ? {} : {tab:'catalogos'}">Volver al catálogo</a>
+  <h3>{{ kind === 'categorias' ? 'Consulta paginada de categorías' : kind === 'plantillas' ? 'Consulta paginada de plantillas' : 'Consulta paginada de nomenclaturas' }}</h3>
+  <div class="filters">
+    <label>Programa <input [(ngModel)]="program" placeholder="ADM" /></label>
+    <label>Estado <select [(ngModel)]="status"><option value="">Todos</option>
+      @if (kind !== 'nomenclaturas') { <option value="Activo">Activo</option><option value="Inactivo">Inactivo</option> }
+      @else { <option value="ACTIVA">Activa</option><option value="INACTIVA">Inactiva</option> }
+    </select></label>
+    <label>{{ kind === 'categorias' ? 'Inicio del programa' : kind === 'plantillas' ? 'Inicio de la plantilla' : 'Inicio de la abreviatura' }} <input [(ngModel)]="prefix" /></label>
+    <button type="button" [disabled]="loading()" (click)="apply()">Aplicar filtros</button>
+  </div>
+  @if (loading()) { <p role="status">Consultando registros…</p> }
+  @if (error()) { <p role="alert">{{ error() }} <button type="button" (click)="retry()">Reintentar</button></p> }
+  @if (total() !== null) {
+    <p>{{ total() }} registros en la consulta autorizada.</p>
+    <div class="table-wrap"><table><thead><tr><th>{{ kind === 'categorias' ? 'Categoría' : kind === 'plantillas' ? 'Plantilla' : 'Abreviatura' }}</th><th>Programa</th><th>Estado</th></tr></thead>
+      <tbody>@for (row of rows(); track row.id) {
+        <tr><td>{{ kind === 'categorias' ? row['categoryNumber'] : kind === 'plantillas' ? row['templateCourse'] : row['abbreviation'] }}</td><td>{{ row['programCode'] }}</td><td>{{ row['status'] }}</td></tr>
+      }</tbody></table></div>
+    <div class="pagination"><button type="button" [disabled]="loading() || page() === 1" (click)="previous()">Anterior</button>
+      <span>Página {{ page() }}</span><button type="button" [disabled]="loading() || !next()" (click)="following()">Siguiente</button></div>
+  }
+</section>

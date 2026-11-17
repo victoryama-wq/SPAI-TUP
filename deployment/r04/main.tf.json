@@ -1,0 +1,145 @@
+{
+  "terraform": {
+    "required_version": ">= 1.5.0",
+    "required_providers": {
+      "google": {
+        "source": "hashicorp/google",
+        "version": "~> 7.0"
+      }
+    }
+  },
+  "provider": {
+    "google": {
+      "project": "spai-6ef68",
+      "region": "us-central1"
+    }
+  },
+  "variable": {
+    "verifier_operator_members": {
+      "type": "set(string)",
+      "default": [],
+      "description": "Principales obtenidos de la sesión institucional autorizada; no incluir claves ni inventar identidades."
+    }
+  },
+  "data": {
+    "google_project": {
+      "spai": {
+        "project_id": "spai-6ef68"
+      }
+    }
+  },
+  "resource": {
+    "google_project_service": {
+      "scheduler": {
+        "project": "spai-6ef68",
+        "service": "cloudscheduler.googleapis.com",
+        "disable_on_destroy": false
+      }
+    },
+    "google_storage_bucket": {
+      "academic": {
+        "project": "spai-6ef68",
+        "name": "spai-6ef68-academic-r04",
+        "location": "US-CENTRAL1",
+        "storage_class": "STANDARD",
+        "uniform_bucket_level_access": true,
+        "public_access_prevention": "enforced",
+        "force_destroy": false,
+        "versioning": {
+          "enabled": false
+        },
+        "soft_delete_policy": {
+          "retention_duration_seconds": 0
+        },
+        "lifecycle": {
+          "prevent_destroy": true
+        }
+      }
+    },
+    "google_service_account": {
+      "runtime": {
+        "project": "spai-6ef68",
+        "account_id": "r04-runtime",
+        "display_name": "SPAI R04 servidor académico"
+      },
+      "verifier": {
+        "project": "spai-6ef68",
+        "account_id": "r04-verifier",
+        "display_name": "SPAI R04 verificación local de restauración"
+      }
+    },
+    "google_project_iam_custom_role": {
+      "custody": {
+        "project": "spai-6ef68",
+        "role_id": "spaiR04AcademicCustody",
+        "title": "SPAI R04 academic package access",
+        "permissions": [
+          "storage.buckets.get",
+          "storage.objects.create",
+          "storage.objects.get",
+          "storage.objects.list",
+          "storage.objects.delete"
+        ]
+      }
+    },
+    "google_storage_bucket_iam_member": {
+      "runtime": {
+        "bucket": "${google_storage_bucket.academic.name}",
+        "role": "${google_project_iam_custom_role.custody.name}",
+        "member": "serviceAccount:${google_service_account.runtime.email}",
+        "condition": {
+          "title": "R04AcademicObjects",
+          "expression": "resource.name == 'projects/_/buckets/spai-6ef68-academic-r04' || resource.name.startsWith('projects/_/buckets/spai-6ef68-academic-r04/objects/r04/cycles/')"
+        }
+      }
+    },
+    "google_project_iam_member": {
+      "datastore": {
+        "project": "spai-6ef68",
+        "role": "roles/datastore.user",
+        "member": "serviceAccount:${google_service_account.runtime.email}"
+      }
+    },
+    "google_secret_manager_secret": {
+      "user_deletion_preview": {
+        "project": "spai-6ef68",
+        "secret_id": "SPAI_USER_DELETION_PREVIEW_KEY",
+        "replication": {"auto": {}},
+        "lifecycle": {"prevent_destroy": true}
+      }
+    },
+    "google_secret_manager_secret_iam_member": {
+      "user_deletion_preview": {
+        "project": "spai-6ef68",
+        "secret_id": "${google_secret_manager_secret.user_deletion_preview.secret_id}",
+        "role": "roles/secretmanager.secretAccessor",
+        "member": "serviceAccount:498841496215-compute@developer.gserviceaccount.com"
+      }
+    },
+    "google_service_account_iam_member": {
+      "runtime_verification": {
+        "for_each": "${var.verifier_operator_members}",
+        "service_account_id": "${google_service_account.runtime.name}",
+        "role": "roles/iam.serviceAccountTokenCreator",
+        "member": "${each.value}"
+      },
+      "verifier_impersonation": {
+        "for_each": "${var.verifier_operator_members}",
+        "service_account_id": "${google_service_account.verifier.name}",
+        "role": "roles/iam.serviceAccountTokenCreator",
+        "member": "${each.value}"
+      }
+    }
+  },
+  "output": {
+    "academic_bucket": {
+      "value": "${google_storage_bucket.academic.name}"
+    },
+    "runtime_account": {
+      "value": "${google_service_account.runtime.email}"
+    },
+    "verifier_account": {
+      "value": "${google_service_account.verifier.email}"
+    }
+  }
+}

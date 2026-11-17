@@ -1,0 +1,37 @@
+<dialog #dialog aria-labelledby="moodle-load-title" (cancel)="close($event)">
+  <header>
+    <h2 id="moodle-load-title">Confirmar carga en Moodle</h2>
+    <button type="button" aria-label="Cerrar" [disabled]="busy" (click)="close()">×</button>
+  </header>
+  <div class="content">
+    <p>Selecciona el CSV que realmente se utilizó para cada asignación. Esta declaración no verifica Moodle automáticamente.</p>
+    @for (row of rows; track row.id) {
+      <section class="assignment">
+        <strong>{{ row.label }}</strong>
+        @if (row.options.length) {
+          <label>
+            <span>CSV utilizado</span>
+            <select [name]="'csv-' + row.id" [(ngModel)]="selections[row.id]" [disabled]="busy">
+              <option value="">Seleccionar CSV</option>
+              <option value="SIN_REFERENCIA">El CSV utilizado no está registrado</option>
+              @for (option of row.options; track option.refId) {
+                <option [value]="option.refId">{{ option.templateCourse }} · {{ option.name }} · {{ option.catalogVersionId || 'Legado' }} · {{ option.preparedAt }} · {{ option.operationId }} · {{ option.actorId }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (!row.options.length || selections[row.id] === 'SIN_REFERENCIA') {
+          <p class="notice">@if (!row.options.length) { No hay un CSV terminado registrado para esta asignación. } @else { El CSV utilizado no está entre los registrados. } La carga quedará sin referencia de plantilla.</p>
+          <label>
+            <span>Explica por qué no está disponible la referencia</span>
+            <textarea [name]="'reason-' + row.id" [(ngModel)]="reasons[row.id]" maxlength="500" [disabled]="busy"></textarea>
+          </label>
+        }
+      </section>
+    }
+  </div>
+  <footer>
+    <button type="button" [disabled]="busy" (click)="close()">Cancelar</button>
+    <button type="button" class="primary" [disabled]="busy || !canConfirm()" (click)="submit()">Confirmar declaración</button>
+  </footer>
+</dialog>

@@ -1,13 +1,20 @@
+import {R03OperationsService} from '../../../core/data/r03-operations.service';
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { collection, deleteDoc, doc, onSnapshot, orderBy, query, QueryConstraint, setDoc, updateDoc, where } from 'firebase/firestore';
 import { UserSession, UserSessionService } from '../../../core/auth/user-session.service';
 import { FIREBASE_DB } from '../../../core/firebase/firebase.tokens';
 import { hasAccess } from '../../users/data/module-permission.service';
 
-export type SystemRequestType = 'REABRIR_CAPTURA' | 'ALTA_GRUPO' | 'CAMBIAR_ID_ASIGNATURA' | 'DOCENTE_NUEVO';
-export type SystemRequestStatus = 'PENDIENTE' | 'EN_PROCESO' | 'ATENDIDA' | 'RECHAZADA';
+export type SystemRequestType = 'REABRIR_CAPTURA' | 'ALTA_GRUPO' | 'CAMBIAR_ID_ASIGNATURA' | 'DOCENTE_NUEVO' | 'ASIGNACION_ESPECIAL' | 'SEGUIMIENTO_ID_MOODLE';
+export type SystemRequestStatus = 'PENDIENTE' | 'EN_PROCESO' | 'ATENDIDA' | 'RECHAZADA' | 'CANCELADA';
 
 export interface SystemRequest {
+  followUpKind?:'ACTUALIZACION'|'REVISION';
+  idCorrection?:{assignmentId:string;previousId:string;newId:string;version:number;reason:string};
+  idAttention?:{appliedToCurrentWarning:boolean;declaredLocally:boolean};
+  revision?:number;
+  teacherId?:string;
+  requestedProgram?:string;
   id: string;
   type: SystemRequestType;
   title: string;
@@ -26,6 +33,10 @@ export interface SystemRequest {
 }
 
 export interface CreateSystemRequestPayload {
+  groupFullGroup?:string;groupCode?:string;groupSection?:string;groupModality?:string;
+  teacherId?:string;
+  subjectId?:string;
+  requestedProgram?:string;
   type: SystemRequestType;
   title: string;
   detail: string;
@@ -37,6 +48,11 @@ export interface CreateSystemRequestPayload {
 }
 
 export interface UpdateSystemRequestStatusPayload {
+  confirmIdFollowUp?:boolean;
+  expectedRevision?:number;
+  expectedCycleRevision?:number;
+  expectedTeacherRevision?:number;
+  teacherId?:string;
   status: Exclude<SystemRequestStatus, 'PENDIENTE'>;
   systemResponse: string;
   respondedBy: string;
@@ -49,6 +65,7 @@ export const SYSTEM_REQUESTS_COLLECTION = 'solicitudes_sistemas';
 @Injectable({ providedIn: 'root' })
 export class SystemRequestsRepository {
   private readonly firestore = inject(FIREBASE_DB);
+  private readonly operations=inject(R03OperationsService);
   private readonly userSessionService = inject(UserSessionService);
   private readonly requestsSignal = signal<SystemRequest[]>([]);
   private readonly state = signal<'loading' | 'ready' | 'restricted' | 'denied' | 'error'>('loading');
@@ -115,70 +132,24 @@ export class SystemRequestsRepository {
     });
   }
 
-  async createRequest(payload: CreateSystemRequestPayload): Promise<string> {
-    const timestamp = new Date().toISOString();
-    const requestId = this.createRequestId(payload);
-
-    await setDoc(doc(this.firestore, SYSTEM_REQUESTS_COLLECTION, requestId), {
-      type: payload.type,
-      title: payload.title.trim(),
-      detail: payload.detail.trim(),
-      cycle: payload.cycle.trim(),
-      requestedBy: payload.requestedBy,
-      requestedByName: payload.requestedByName.trim(),
-      requestedByRole: payload.requestedByRole.trim(),
-      requestedByPrograms: payload.requestedByPrograms,
-      status: 'PENDIENTE',
-      systemResponse: '',
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    });
-
-    return requestId;
+  async createRequest(payload:CreateSystemRequestPayload):Promise<string>{
+    const {requestedBy,requestedByName,requestedByRole,requestedByPrograms,...business}=payload;
+    const program=payload.requestedProgram??requestedByPrograms.filter(p=>p!=='*')[0];
+    if(!program)throw Error('Selecciona un programa concreto para la solicitud.');
+    const result=await this.operations.execute(this.operations.prepare('request.create',{model:'system',payload:{...business,requestedProgram:program}}));
+    return result.requestId!;
   }
 
-  async updateRequestStatus(requestId: string, payload: UpdateSystemRequestStatusPayload): Promise<void> {
-    const timestamp = new Date().toISOString();
-
-    await updateDoc(doc(this.firestore, SYSTEM_REQUESTS_COLLECTION, requestId), {
-      status: payload.status,
-      systemResponse: payload.systemResponse.trim(),
-      respondedBy: payload.respondedBy,
-      respondedByName: payload.respondedByName.trim(),
-      respondedByRole: payload.respondedByRole.trim(),
-      respondedAt: timestamp,
-      updatedAt: timestamp,
-    });
+  async updateRequestStatus(requestId:string,payload:UpdateSystemRequestStatusPayload):Promise<void>{
+    const request=this.requests().find(r=>r.id===requestId);if(!request)throw Error('Actualiza la solicitud.');
+    const action=payload.status==='ATENDIDA'?'request.resolve':'request.manage';
+await this.operations.execute(this.operations.prepare(action,{model:'system',targetId:requestId,expectedRevision:payload.expectedRevision??request.revision??0,
+      ...(payload.expectedCycleRevision!==undefined?{expectedCycleRevision:payload.expectedCycleRevision}:{}),
+      reason:payload.systemResponse,payload:{decision:payload.status==='EN_PROCESO'?'PROCESS':payload.status==='CANCELADA'?'CANCEL':'REJECT',
+      ...(request.type==='SEGUIMIENTO_ID_MOODLE'?{confirmIdFollowUp:payload.confirmIdFollowUp===true}:{}),
+      ...(payload.expectedTeacherRevision!==undefined?{expectedTeacherRevision:payload.expectedTeacherRevision}:{}),...(payload.teacherId?{teacherId:payload.teacherId}:{})}}));
   }
-
-  async removeRequest(requestId: string, deletedBy: string): Promise<void> {
-    const requestRef = doc(this.firestore, SYSTEM_REQUESTS_COLLECTION, requestId);
-
-    try {
-      await deleteDoc(requestRef);
-      return;
-    } catch {
-      const timestamp = new Date().toISOString();
-
-      await updateDoc(requestRef, {
-        deletedAt: timestamp,
-        deletedBy,
-        updatedAt: timestamp,
-      });
-    }
-  }
-
-  private createRequestId(payload: CreateSystemRequestPayload): string {
-    return [
-      'SIS',
-      payload.type,
-      payload.cycle,
-      payload.requestedBy,
-      Date.now().toString(36),
-    ]
-      .join('_')
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9._-]+/g, '_');
+  async removeRequest(_id:string,_actor:string):Promise<void>{
+    throw Error('La historia se conserva. Usa cancelación administrativa con motivo.');
   }
 }

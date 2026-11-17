@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "projectId": "spai-6ef68",
+  "region": "us-central1",
+  "status": "PREPARED_NOT_APPLIED",
+  "resources": "main.tf.json",
+  "control": "release-policy.json",
+  "backend": [
+    "r04Command",
+    "r04Result",
+    "r04Requests",
+    "r04RecoveryList",
+    "r04RecoveryDetail",
+    "r04RecoveryAccess",
+    "r04ExportCheck",
+    "c05ReconcileEffect",
+    "c05RetirementOperator",
+    "rat04RetiredCycleQuery",
+    "r04CycleCopyDelete",
+    "r04RestorationVerifier"
+  ],
+  "prerequisites": [
+    "r03Command",
+    "r03Result",
+    "r03Withdraw",
+    "cycleCommand",
+    "cycleContext",
+    "securityCommand",
+    "securityDirectory",
+    "userDeletionCommand",
+    "c05CatalogOperation",
+    "auditAssignmentCreated",
+    "auditAssignmentUpdated",
+    "auditAssignmentDeleted",
+    "auditAssignmentAlertsConfiguration",
+    "sendEmailForNotification",
+    "deliverR03Notification",
+    "deliverSecurityNotification",
+    "syncUserProfileByEmail"
+  ],
+  "schedules": [
+    {
+      "function": "r04AssignmentExpiration",
+      "schedule": "every 5 minutes",
+      "timeZone": "UTC",
+      "flag": "assignmentExpiration",
+      "enabledInPreparedControl": false
+    },
+    {
+      "function": "r04AuditRetention",
+      "schedule": "every day 03:00",
+      "timeZone": "UTC",
+      "flag": "auditRetention",
+      "enabledInPreparedControl": false
+    }
+  ],
+  "verifier": {
+    "function": "r04RestorationVerifier",
+    "invoker": "r04-verifier@spai-6ef68.iam.gserviceaccount.com",
+    "tool": "tools/e2-r04/unified/firebase-restoration-verifier.mjs",
+    "localSchedule": "Every 1 minute; Windows task MultipleInstances=IgnoreNew; run only when explicitly installed and authorized",
+    "onMachineUnavailable": "Preparation remains blocked; no fallback restore claim"
+  },
+  "excludedFunctionPrefixes": [
+    "r05"
+  ],
+  "excluded": [
+    "Firebase Auth account creation",
+    "4225",
+    "legacy fixture import",
+    "real deletions"
+  ],
+  "frontend": {
+    "site": "spai-6ef68",
+    "url": "https://spai-6ef68.web.app",
+    "firebaseConfig": "firebase.r04.json",
+    "build": "production",
+    "artifact": "dist/r04-release/browser",
+    "priorLiveVersion": "sites/spai-6ef68/versions/b84c63934c83b94a",
+    "selection": "frontend-selection.json",
+    "r05Published": false
+  },
+  "profileMigration": {
+    "status": "PREPARED_PENDING_APPLICATION_AUTHORIZATION",
+    "functionalDecisionsPending": [],
+    "observedLegacyProfiles": 16,
+    "newAccounts": 0,
+    "instructions": "APPLICATION.md"
+  },
+  "custody": {
+    "bucket": "spai-6ef68-academic-r04",
+    "service": "Google Cloud Storage through Firebase Admin SDK in the existing Firebase project",
+    "browserAccess": "Denied by IAM; no download URLs/tokens, no browser Storage writer",
+    "objects": [
+      "r04/cycles/{cycleId}/{planId}/archive.json",
+      "r04/cycles/{cycleId}/{planId}/manifest.json"
+    ],
+    "legacyDefaultBucket": "spai-6ef68.firebasestorage.app remains declared but unused for R04; this bundle does not create it",
+    "internalProviderReplicas": "Not exposed as independent erasable objects"
+  }
+}
