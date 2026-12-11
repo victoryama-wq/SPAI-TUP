@@ -7,7 +7,7 @@
 - HEAD que contiene este estado se consulta en Git; no escribir el SHA futuro en este commit.
 - Estándar Tecplayacar 0.2.0, commit aa81fbd97a833379107087ca81151764bc3c1cf0; adopción progresiva, no certificación.
 - La fuente del repo no se cotejó con bundles servidos. Mapa clasificado: docs/REPOSITORY-DIVERGENCE.md.
-- Papel relativo: esta es una línea paralela/de referencia basada en la base común. Lizett confirmó el 11/12/2026 que lizyoymendez-lab/SPAI-TUP es la fuente canónica del proyecto. Esta línea no está sincronizada como espejo; el commit que sirve Hosting sigue sin verificarse.
+- Papel: línea de estabilización para corregir errores destinados al repo canónico lizyoymendez-lab/SPAI-TUP, confirmado por Lizett el 11/12/2026. Las correcciones requieren transferencia deliberada al canónico; no se sincronizan ni despliegan automáticamente. El commit que sirve Hosting sigue sin verificarse.
 
 ## Plataforma del manifiesto/lockfile
 - Angular declarado ^20.0.0; lock 20.3.23.
@@ -29,4 +29,4 @@ Pendientes registrados a esa fecha: recepción real de correo, intento real de a
 5. Registrar cualquier prueba posterior de correo/alta sólo cuando se acuerde y ocurra; no repetir eventos históricos.
 
 ## Punto para reanudar
-Siguiente acción: consultar Hosting en modo lectura y comparar la versión activa con los manifiestos de la fuente canónica. Hasta entonces, no integrar ramas ni atribuir una versión a producción. Código, migraciones y despliegues no iniciados en esta actualización.
+Siguiente acción: para un bugfix, estabilizar primero aquí y luego transferirlo deliberadamente al canónico; consultar Hosting por lectura antes de atribuir un commit o publicar. Hasta entonces, no integrar ramas ni atribuir una versión a producción. Código, migraciones y despliegues no iniciados en esta actualización.

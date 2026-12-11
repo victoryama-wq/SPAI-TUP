@@ -5,7 +5,7 @@
 - Estándar: Tecplayacar Webapp Standards 0.2.0, commit aa81fbd97a833379107087ca81151764bc3c1cf0. Referencia fijada: https://github.com/victoryama-wq/tecplayacar-webapp-standards/tree/aa81fbd97a833379107087ca81151764bc3c1cf0.
 - Aplica a victoryama-wq/SPAI-TUP. El estado de este repo vive en PROJECT_STATUS.md; el historial, en docs/implementation-log.md; la comparación entre repos, en docs/REPOSITORY-DIVERGENCE.md.
 - La adopción progresiva no es certificación ni autorización de producción.
-- Papel confirmado: lizyoymendez-lab/SPAI-TUP es la fuente canónica por decisión de Lizett (11/12/2026). Este repo es una línea paralela/de referencia y no está sincronizado como espejo. La correspondencia con Hosting no está verificada.
+- Papel confirmado: lizyoymendez-lab/SPAI-TUP es la fuente canónica por decisión de Lizett (11/12/2026); este repo es la línea de estabilización de correcciones de errores destinadas al canónico. Transfiere los cambios deliberadamente después de verificarlos; no asumas sincronización ni despliegue automático. La correspondencia con Hosting no está verificada.
 
 ## Inicio o reanudación
 1. Lee AGENTS.md, README.md, PROJECT_STATUS.md, la última entrada de docs/implementation-log.md y el registro operativo pertinente.

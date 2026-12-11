@@ -28,3 +28,10 @@ El estado vigente se conserva en PROJECT_STATUS.md. El resumen de publicaciones 
 - Alcance: sólo documentación de continuidad. No se modificó código, datos ni configuración; no se consultó ni publicó Hosting.
 - Resultado: AGENTS.md, PROJECT_STATUS.md y docs/REPOSITORY-DIVERGENCE.md distinguen fuente canónica del commit realmente desplegado.
 - Pendiente: cotejar por lectura el Hosting activo con el manifiesto de la fuente canónica antes de atribuir releases o preparar un despliegue.
+
+## IMP-2026-12-11-004 — Confirmación del flujo de estabilización
+- Fecha/zona: 11/12/2026, America/Cancun.
+- Decisión de Lizett: lizyoymendez-lab/SPAI-TUP es canónico; victoryama-wq/SPAI-TUP es la línea de estabilización para corregir errores destinados al canónico.
+- Alcance: documentación de continuidad. Sin cambios de código, datos, configuración ni producción.
+- Flujo registrado: estabilizar y verificar el bugfix en Victor; transferirlo deliberadamente al canónico Lizett. No hay sincronización ni despliegue automático.
+- Pendiente independiente: cotejar por lectura el Hosting activo con el manifiesto canónico.

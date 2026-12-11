@@ -35,8 +35,8 @@ El cotejo del código se conserva en las revisiones anteriores a esta actualizac
 ## Papel de cada repositorio según la evidencia disponible
 
 - lizyoymendez-lab/SPAI-TUP es la fuente canónica del proyecto por decisión expresa de Lizett, comunicada el 11 de diciembre de 2026. Además, entre estas dos copias contiene los cambios de aplicación más recientes identificados en el historial y el registro operativo más completo observado en el corte.
-- victoryama-wq/SPAI-TUP conserva una línea paralela basada en la misma base común, con el código anterior a esos cambios de Asignaciones, Docentes, navegación y grupos; además mantiene divergencias propias de shell/branding y documentación. Sirve como referencia de la base compartida y de cambios propios, pero no es un espejo sincronizado de Lizett.
-- La decisión de Lizett resuelve cuál repositorio es canónico para el proyecto: lizyoymendez-lab/SPAI-TUP. Sigue sin verificarse qué commit o manifiesto de ese repo corresponde a los archivos servidos por Hosting; no se hizo lectura actual de Firebase/Hosting en esta tarea. La designación canónica no prueba por sí sola qué versión está desplegada.
+- victoryama-wq/SPAI-TUP cumple el papel de línea de estabilización para corregir errores del repositorio canónico. Las correcciones se preparan y estabilizan aquí antes de incorporarse de forma deliberada a lizyoymendez-lab/SPAI-TUP. No es un espejo ni sus commits se incorporan o despliegan automáticamente.
+- La decisión de Lizett resuelve cuál repositorio es canónico para el proyecto: lizyoymendez-lab/SPAI-TUP; victoryama-wq/SPAI-TUP es la línea de estabilización para sus correcciones de errores. La transferencia entre repos debe ser deliberada y verificarse. Sigue sin verificarse qué commit o manifiesto del canónico corresponde a los archivos servidos por Hosting; no se hizo lectura actual de Firebase/Hosting en esta tarea.
 
 ## Límites y comprobaciones de esta revisión
 
@@ -44,4 +44,4 @@ Se revisaron refs, historial de commits y diffs en las rutas indicadas. No se mo
 
 ## Punto de reanudación
 
-Fuente canónica fijada: lizyoymendez-lab/SPAI-TUP. Antes de integrar diferencias de Victor o atribuir un commit a producción: (1) leer la versión activa de Hosting y compararla con los manifiestos de Lizett; (2) probar sólo las rutas afectadas con datos ficticios y conservar la evidencia existente que corresponda a la misma revisión. No tratar navegación como autorización ni retirar controles de servidor/Rules.
+Fuente canónica fijada: lizyoymendez-lab/SPAI-TUP. Al estabilizar una corrección en Victor, verificarla y transferirla deliberadamente al canónico Lizett. Antes de atribuir un commit a producción: (1) leer la versión activa de Hosting y compararla con los manifiestos de Lizett; (2) probar sólo las rutas afectadas con datos ficticios y conservar la evidencia existente que corresponda a la misma revisión. No tratar navegación como autorización ni retirar controles de servidor/Rules.
