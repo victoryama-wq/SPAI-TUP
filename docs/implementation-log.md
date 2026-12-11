@@ -12,3 +12,12 @@ El estado vigente se conserva en PROJECT_STATUS.md. El resumen de publicaciones 
 - Límites: cotejo estático; no se leyó Firebase live ni se confirmó correspondencia entre la fuente y los assets servidos; no se designa repo canónico.
 - Entrega: SHA del commit contenedor se consulta en Git. CI y despliegue no ejecutados/no aplican.
 - Pendiente: clasificar cada diferencia y acordar la fuente de mantenimiento antes de cambios de aplicación.
+
+## IMP-2026-12-11-002 — Clasificar rutas y papel relativo de los repos
+- Fecha/zona: 11/12/2026, America/Cancun.
+- Repos comparados: lizyoymendez-lab/SPAI-TUP (d8f46051698a4d9989961c3c18214365956d8a50) y victoryama-wq/SPAI-TUP (646280fb67180b42b200fbc814e8d99652f58f40); base común 6e40eb988f5a9f2d6cb9471595f7383acc3fb5e2.
+- Alcance: documentación y clasificación estática de 16 rutas divergentes. No se cambió código ni datos.
+- Resultado: docs/REPOSITORY-DIVERGENCE.md clasifica cada ruta por propósito inferido del diff/historial y evidencia/validación pendiente. Lizett contiene la línea con cambios de aplicación posteriores observados; Victor conserva una línea paralela basada en la base compartida. No se confirmó repo canónico ni correspondencia con Hosting.
+- Verificaciones: historial y diff por rutas; revisión de refs. Verificación de cierre: git diff --check sin errores; los seis destinos locales enlazados por README existen.
+- Límites: sin build, pruebas funcionales, lectura de Firebase, integración o despliegue.
+- Siguiente paso: designar la fuente de mantenimiento y cotejar por lectura sus manifiestos con Hosting antes de cambiar código.
