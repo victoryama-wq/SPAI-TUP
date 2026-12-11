@@ -29,17 +29,11 @@ http://localhost:4200/
 npm run build
 ```
 
-## Documentacion
+## Documentación y continuidad
 
-El spec actualizado del proyecto esta en:
+La especificación en [docs/SPAI-TUP-SPEC-v2.md](docs/SPAI-TUP-SPEC-v2.md) es histórica y requiere actualización. El estado vigente está en [PROJECT_STATUS.md](PROJECT_STATUS.md); las instrucciones, en [AGENTS.md](AGENTS.md); el historial, en [docs/implementation-log.md](docs/implementation-log.md). El resumen de publicaciones está en [docs/CHANGELOG-OPERATIVO-2026-12.md](docs/CHANGELOG-OPERATIVO-2026-12.md), y el cotejo de ambos repos, en [docs/REPOSITORY-DIVERGENCE.md](docs/REPOSITORY-DIVERGENCE.md).
 
-```text
-docs/SPAI-TUP-SPEC-v2.md
-```
-
-## Estado y cambios documentados
-
-El registro de cambios con estado de publicación, antecedentes y pendientes está en [docs/CHANGELOG-OPERATIVO-2026-12.md](docs/CHANGELOG-OPERATIVO-2026-12.md). El documento consolida evidencia hasta el 7 de diciembre de 2026; no sustituye una lectura actual del Hosting.
+Adopción progresiva de Tecplayacar Webapp Standards 0.2.0, fijado a aa81fbd97a833379107087ca81151764bc3c1cf0. No certifica la aplicación ni autoriza un despliegue.
 
 ## Notas
 
