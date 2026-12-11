@@ -21,3 +21,10 @@ El estado vigente se conserva en PROJECT_STATUS.md. El resumen de publicaciones 
 - Verificaciones: historial y diff por rutas; revisión de refs. Verificación de cierre: git diff --check sin errores; los seis destinos locales enlazados por README existen.
 - Límites: sin build, pruebas funcionales, lectura de Firebase, integración o despliegue.
 - Siguiente paso: designar la fuente de mantenimiento y cotejar por lectura sus manifiestos con Hosting antes de cambiar código.
+
+## IMP-2026-12-11-003 — Confirmación de fuente canónica
+- Fecha/zona: 11/12/2026, America/Cancun.
+- Decisión de Lizett: lizyoymendez-lab/SPAI-TUP es la fuente canónica de SPAI-TUP.
+- Alcance: sólo documentación de continuidad. No se modificó código, datos ni configuración; no se consultó ni publicó Hosting.
+- Resultado: AGENTS.md, PROJECT_STATUS.md y docs/REPOSITORY-DIVERGENCE.md distinguen fuente canónica del commit realmente desplegado.
+- Pendiente: cotejar por lectura el Hosting activo con el manifiesto de la fuente canónica antes de atribuir releases o preparar un despliegue.

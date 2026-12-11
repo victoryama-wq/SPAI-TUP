@@ -34,9 +34,9 @@ El cotejo del código se conserva en las revisiones anteriores a esta actualizac
 
 ## Papel de cada repositorio según la evidencia disponible
 
-- lizyoymendez-lab/SPAI-TUP es, entre estas dos copias, la línea con los cambios de aplicación más recientes identificados en el historial: contiene las diferencias funcionales enumeradas arriba y el registro operativo más completo observado en el corte. Es la mejor candidata para continuar el mantenimiento del código mientras no se demuestre otra fuente más vigente.
+- lizyoymendez-lab/SPAI-TUP es la fuente canónica del proyecto por decisión expresa de Lizett, comunicada el 11 de diciembre de 2026. Además, entre estas dos copias contiene los cambios de aplicación más recientes identificados en el historial y el registro operativo más completo observado en el corte.
 - victoryama-wq/SPAI-TUP conserva una línea paralela basada en la misma base común, con el código anterior a esos cambios de Asignaciones, Docentes, navegación y grupos; además mantiene divergencias propias de shell/branding y documentación. Sirve como referencia de la base compartida y de cambios propios, pero no es un espejo sincronizado de Lizett.
-- No está confirmado cuál es el repositorio canónico institucional ni cuál produjo los archivos servidos por Hosting. El acceso del conector no devolvió metadatos del repo de Lizett; Git sí permitió comparar refs. Ninguna lectura de Firebase/Hosting ni manifiesto de release vinculó un commit de estos repos con la versión servida. Por tanto, “candidata más reciente para mantenimiento” no significa “fuente de producción”.
+- La decisión de Lizett resuelve cuál repositorio es canónico para el proyecto: lizyoymendez-lab/SPAI-TUP. Sigue sin verificarse qué commit o manifiesto de ese repo corresponde a los archivos servidos por Hosting; no se hizo lectura actual de Firebase/Hosting en esta tarea. La designación canónica no prueba por sí sola qué versión está desplegada.
 
 ## Límites y comprobaciones de esta revisión
 
@@ -44,4 +44,4 @@ Se revisaron refs, historial de commits y diffs en las rutas indicadas. No se mo
 
 ## Punto de reanudación
 
-Antes de integrar cualquier diferencia: (1) elegir explícitamente repo/fuente de mantenimiento; (2) leer la versión activa de Hosting y compararla con los manifiestos de ambos árboles; (3) probar sólo las rutas afectadas con datos ficticios y conservar la evidencia existente que corresponda a la misma revisión. No tratar navegación como autorización ni retirar controles de servidor/Rules.
+Fuente canónica fijada: lizyoymendez-lab/SPAI-TUP. Antes de integrar diferencias de Victor o atribuir un commit a producción: (1) leer la versión activa de Hosting y compararla con los manifiestos de Lizett; (2) probar sólo las rutas afectadas con datos ficticios y conservar la evidencia existente que corresponda a la misma revisión. No tratar navegación como autorización ni retirar controles de servidor/Rules.

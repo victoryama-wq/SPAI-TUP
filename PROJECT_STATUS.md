@@ -7,7 +7,7 @@
 - HEAD que contiene este estado se consulta en Git; no escribir el SHA futuro en este commit.
 - Estándar Tecplayacar 0.2.0, commit aa81fbd97a833379107087ca81151764bc3c1cf0; adopción progresiva, no certificación.
 - La fuente del repo no se cotejó con bundles servidos. Mapa clasificado: docs/REPOSITORY-DIVERGENCE.md.
-- Papel relativo: esta es una línea paralela/de referencia basada en la base común; no está sincronizada como espejo de lizyoymendez-lab/SPAI-TUP. La otra línea contiene cambios de aplicación posteriores identificados en Git. Ninguna está confirmada como fuente canónica o fuente de Hosting.
+- Papel relativo: esta es una línea paralela/de referencia basada en la base común. Lizett confirmó el 11/12/2026 que lizyoymendez-lab/SPAI-TUP es la fuente canónica del proyecto. Esta línea no está sincronizada como espejo; el commit que sirve Hosting sigue sin verificarse.
 
 ## Plataforma del manifiesto/lockfile
 - Angular declarado ^20.0.0; lock 20.3.23.
@@ -22,11 +22,11 @@ docs/CHANGELOG-OPERATIVO-2026-12.md resume evidencia hasta 07/12: Hosting 66eec9
 Pendientes registrados a esa fecha: recepción real de correo, intento real de alta docente de reingreso, R05/C07 sin publicar y C12/READY sin migrar; selector de matriculación directa desde el panel sólo local. No se encontró evidencia posterior en este corte.
 
 ## Prioridades
-1. Confirmar qué repo es la fuente de mantenimiento acordada y cotejar ambos manifiestos con Hosting por lectura antes de integrar o desplegar.
+1. Leer la versión activa de Hosting y cotejar su manifiesto con la fuente canónica (lizyoymendez-lab/SPAI-TUP) antes de atribuir código o preparar despliegues.
 2. Revisar las rutas funcionales divergentes: Asignaciones (histórico y permisos), Docentes (alcance de reportes) y Grupos (acción masiva retirada); reutilizar sólo pruebas que correspondan a la misma revisión.
 3. Crear regresiones de Rules/Functions con emuladores para permisos, ciclo, estados y ámbito.
 4. Medir lecturas/latencias con datos ficticios; el FirestoreRepository genérico escucha su query sin limit, pero no se midió el impacto.
 5. Registrar cualquier prueba posterior de correo/alta sólo cuando se acuerde y ocurra; no repetir eventos históricos.
 
 ## Punto para reanudar
-Siguiente acción: decidir formalmente la fuente de mantenimiento y consultar Hosting en modo lectura para encontrar qué manifiesto/revisión coincide. Hasta entonces, no integrar ramas ni atribuir una versión a producción. Código, migraciones y despliegues no iniciados en esta actualización.
+Siguiente acción: consultar Hosting en modo lectura y comparar la versión activa con los manifiestos de la fuente canónica. Hasta entonces, no integrar ramas ni atribuir una versión a producción. Código, migraciones y despliegues no iniciados en esta actualización.
