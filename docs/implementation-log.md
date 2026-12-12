@@ -50,4 +50,4 @@ El estado vigente se conserva en PROJECT_STATUS.md. El resumen de publicaciones 
 - Fuente: lizyoymendez-lab/SPAI-TUP, main f140fa951fa98363f70109dbe514ab0fe22fb019. Base de Victor antes del port: a07acae9af9a4caa5e19a68ebe5da8552d748c16.
 - Alcance: se copiaron 14 rutas de aplicación/configuración/branding: angular.json, marca, shell, Asignaciones, Grupos, Docentes y navegación de Sistemas. No se sincronizaron documentos de estado/especificación/historial.
 - Verificación: git diff --check; comparación de rutas frente al canónico. No se ejecutó build ni pruebas porque node_modules no está instalado. No se modificaron dependencias, Rules, Functions, datos ni Hosting.
-- Estado: portación registrada en el commit/push que contiene esta entrada; compilación y comprobaciones funcionales pendientes porque node_modules no está instalado.
+- Estado: código publicado en Victor main como cefb8fc72bd691455e64b39b8b104161d90cd4ae. Compilación y comprobaciones funcionales pendientes porque node_modules no está instalado.

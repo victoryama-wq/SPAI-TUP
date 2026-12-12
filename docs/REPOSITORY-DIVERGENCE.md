@@ -26,7 +26,7 @@ Antes del port, Victor no incluía estos cambios de aplicación de Lizett:
 Este era el diferencial antes de la portación solicitada. Victor es la vía de estabilización, pero la sincronización de este conjunto de rutas se hizo por solicitud expresa de Lizett; no implica que ambas ramas deban ser idénticas para siempre ni demuestra que estas rutas estén activas en Hosting.
 ## Portación solicitada a Victor
 
-El 12/12/2026 se copiaron a la línea Victor, desde la fuente canónica lizyoymendez-lab/SPAI-TUP en f140fa951fa98363f70109dbe514ab0fe22fb019, las 14 rutas de aplicación/configuración/branding que diferían: angular.json; public/brand/spai-title-logo.png; app.component.ts/html/css; assignments-page.component.ts/html/css; groups-page.component.html; teachers-page.component.ts/html; systems-navigation.component.ts/html/css. Se dejaron aparte los documentos de especificación, estado e historial, que conservan el papel y el registro propios de cada repo.
+El 12/12/2026 se copiaron a la línea Victor, desde la fuente canónica lizyoymendez-lab/SPAI-TUP en f140fa951fa98363f70109dbe514ab0fe22fb019, las 14 rutas de aplicación/configuración/branding que diferían: angular.json; public/brand/spai-title-logo.png; app.component.ts/html/css; assignments-page.component.ts/html/css; groups-page.component.html; teachers-page.component.ts/html; systems-navigation.component.ts/html/css. Victor main recibió la portación en cefb8fc72bd691455e64b39b8b104161d90cd4ae. Se dejaron aparte los documentos de especificación, estado e historial, que conservan el papel y el registro propios de cada repo.
 
 Después de registrar esta transferencia, estas rutas deben cotejarse contra la fuente canónica antes de otro cambio. No se tocaron datos, Rules, Functions, dependencias ni Hosting. No se ejecutó build ni pruebas: node_modules no está instalado en esta copia. La compilación y las comprobaciones funcionales quedan pendientes; no se instalaron dependencias ni se desplegó.
 ## Clasificación por ruta del diferencial previo al port
@@ -58,7 +58,7 @@ Después de registrar esta transferencia, estas rutas deben cotejarse contra la 
 
 ## Límites y comprobaciones de esta revisión
 
-Se revisaron refs, historial de commits y diffs en las rutas indicadas. No se modificó código, no se ejecutó build o pruebas, no se consultó Firebase, no se integraron ramas y no se desplegó. La intención se atribuye cuando la respaldan el cambio y su historial; la aceptación funcional y la relación con producción siguen sin verificar.
+La clasificación previa al port se basó en refs, historial de commits y diffs. En la etapa posterior se portaron las rutas enumeradas arriba; no se ejecutó build o pruebas, no se consultó Firebase y no se desplegó. La intención se atribuye cuando la respaldan el cambio y su historial; la aceptación funcional y la relación con producción siguen sin verificar.
 
 ## Punto de reanudación
 

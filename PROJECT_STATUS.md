@@ -10,7 +10,7 @@
 - Papel: línea de estabilización para corregir errores destinados al repo canónico lizyoymendez-lab/SPAI-TUP, confirmado por Lizett el 11/12/2026. Las correcciones requieren transferencia deliberada al canónico; no se sincronizan ni despliegan automáticamente. El commit que sirve Hosting sigue sin verificarse.
 
 ## Estado de estabilización
-- Portación desde lizyoymendez-lab/SPAI-TUP, HEAD f140fa951fa98363f70109dbe514ab0fe22fb019: 14 rutas de aplicación/configuración/branding. Los documentos de estado e historial permanecen propios de este repo.
+- Portación desde lizyoymendez-lab/SPAI-TUP, HEAD f140fa951fa98363f70109dbe514ab0fe22fb019: 14 rutas de aplicación/configuración/branding, publicada en Victor main cefb8fc72bd691455e64b39b8b104161d90cd4ae. Los documentos de estado e historial permanecen propios de este repo.
 - No se ejecutó build ni pruebas porque node_modules no está instalado. Hosting/Functions/Rules no cambiaron.
 
 ## Plataforma del manifiesto/lockfile
