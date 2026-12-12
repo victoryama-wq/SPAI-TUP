@@ -1,6 +1,6 @@
 # Mapa de divergencias entre SPAI-TUP
 
-**Corte de revisión:** 11 de diciembre de 2026, America/Cancun. Revisión estática de Git; no es validación funcional ni comprobación de Hosting.
+**Corte de revisión:** 12 de diciembre de 2026, America/Cancun. Revisión estática de Git; no es validación funcional ni comprobación de Hosting.
 
 ## Referencias y alcance
 
@@ -11,6 +11,19 @@
 
 El cotejo del código se conserva en las revisiones anteriores a esta actualización documental: Lizett d8f46051698a4d9989961c3c18214365956d8a50, Victor 646280fb67180b42b200fbc814e8d99652f58f40; base común 6e40eb988f5a9f2d6cb9471595f7383acc3fb5e2. En ese corte había 33 commits exclusivos de Lizett y 2 exclusivos de Victor. Los commits de continuidad posteriores son documentales: el conteo actual es 34 y 3, respectivamente. El diff original de aplicación/documentación funcional reportó 16 rutas, 467 inserciones y 900 eliminaciones al comparar Lizett hacia Victor. No usar estos conteos como tamaño de trabajo pendiente: incluyen CSS/HTML y no miden comportamiento.
 
+## Diferencial actual y cambios que no están en Victor
+
+Comparación de los refs observados el 12/12/2026: Lizett main 1d16329d370f4a40edac22e4dda29229c955387d y Victor main f67cca1f2fbc9c76e44aa579100e4ad4511cfbae. Hay 37 commits exclusivos de Lizett y 6 exclusivos de Victor. Los seis commits exclusivos de Victor son documentales; el diff actual no muestra rutas de código exclusivas de Victor. El diff de árboles tiene 19 rutas (917 inserciones y 484 eliminaciones): 13 rutas de aplicación, 1 configuración de build, 1 recurso de marca y 4 documentos de continuidad/especificación/registro además del CHANGELOG. Los archivos de mapa son iguales entre repos.
+
+Por tanto, lo que quedó fuera de Victor en el diferencial observado son estos cambios de Lizett:
+- Asignaciones: consulta histórica de ciclos cerrados y ajustes de selección, filtros, conteos, reporte y presentación; las acciones de escritura se bloquean en el ciclo cerrado.
+- Docentes: seis correcciones de exportación CSV sobre disponibilidad de datos, alcance global de Sistemas, escape/normalización y descarga.
+- Grupos: retiro de la acción de borrado masivo de grupos del ciclo desde la interfaz.
+- Navegación y shell: navegación agrupada para Sistemas, reorganización visual de módulos/cuenta, marca SPAI y adaptación responsiva.
+- Build: optimizaciones de salida de producción configuradas en angular.json.
+- Documentación: diferencias entre especificación y changelog operativo, además de metadatos propios de cada repo.
+
+Esto describe una diferencia de árboles, no una lista de cambios que deban copiarse íntegramente a Victor. Como Victor es la vía de estabilización, cada bugfix debe probarse allí en el alcance acordado y transferirse deliberadamente al canónico Lizett; no se debe confundir ese flujo con mantener ambas ramas idénticas. La comparación no prueba que ninguna de estas rutas esté activa en Hosting.
 ## Clasificación por ruta
 
 | Ruta(s) divergente(s) | Diferencia observada y evidencia Git | Clasificación y tratamiento |

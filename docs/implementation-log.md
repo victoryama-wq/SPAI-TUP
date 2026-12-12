@@ -35,3 +35,11 @@ El estado vigente se conserva en PROJECT_STATUS.md. El resumen de publicaciones 
 - Alcance: documentación de continuidad. Sin cambios de código, datos, configuración ni producción.
 - Flujo registrado: estabilizar y verificar el bugfix en Victor; transferirlo deliberadamente al canónico Lizett. No hay sincronización ni despliegue automático.
 - Pendiente independiente: cotejar por lectura el Hosting activo con el manifiesto canónico.
+
+## IMP-2026-12-12-001 — Diferencial actual con la línea de estabilización
+- Fecha/zona: 12/12/2026, America/Cancun.
+- Refs comparados: canónico Lizett 1d16329d370f4a40edac22e4dda29229c955387d; estabilización Victor f67cca1f2fbc9c76e44aa579100e4ad4511cfbae.
+- Resultado: 37 commits exclusivos de Lizett y 6 de Victor; los seis de Victor son documentales. El diff de árboles tiene 19 rutas y los cambios de aplicación/configuración/branding del diferencial aparecen en Lizett. No hay ruta de código exclusiva de Victor en este cotejo.
+- Clasificación y alcance de los cambios no presentes en Victor: docs/REPOSITORY-DIVERGENCE.md. Esto no implica portarlos todos; Victor estabiliza los bugfixes concretos antes de transferirlos al canónico.
+- Verificación: refs, historial, nombre de rutas y diff --stat. Sin build, pruebas funcionales ni lectura de Hosting.
+- Pendiente: cotejar por lectura el bundle de Hosting con el manifiesto canónico antes de atribuir cambios a producción.
