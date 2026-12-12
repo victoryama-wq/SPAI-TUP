@@ -6,10 +6,10 @@
 
 | Repositorio | Rama | HEAD documental observado |
 | --- | --- | --- |
-| lizyoymendez-lab/SPAI-TUP | main | e4bedf00fe1e8b05cc93a57dce7e6426456c3f68 |
-| victoryama-wq/SPAI-TUP | main | 005a40afb39a964bda75034558b19deb3e3fa223 |
+| lizyoymendez-lab/SPAI-TUP | main | 1d16329d370f4a40edac22e4dda29229c955387d |
+| victoryama-wq/SPAI-TUP | main | f67cca1f2fbc9c76e44aa579100e4ad4511cfbae |
 
-El cotejo del código se conserva en las revisiones anteriores a esta actualización documental: Lizett d8f46051698a4d9989961c3c18214365956d8a50, Victor 646280fb67180b42b200fbc814e8d99652f58f40; base común 6e40eb988f5a9f2d6cb9471595f7383acc3fb5e2. En ese corte había 33 commits exclusivos de Lizett y 2 exclusivos de Victor. Los commits de continuidad posteriores son documentales: el conteo actual es 34 y 3, respectivamente. El diff original de aplicación/documentación funcional reportó 16 rutas, 467 inserciones y 900 eliminaciones al comparar Lizett hacia Victor. No usar estos conteos como tamaño de trabajo pendiente: incluyen CSS/HTML y no miden comportamiento.
+El cotejo histórico previo a la documentación de continuidad usó Lizett d8f46051698a4d9989961c3c18214365956d8a50, Victor 646280fb67180b42b200fbc814e8d99652f58f40 y la base común 6e40eb988f5a9f2d6cb9471595f7383acc3fb5e2. En ese snapshot había 33 commits exclusivos de Lizett y 2 de Victor; el diff reportó 16 rutas, 467 inserciones y 900 eliminaciones. El corte más reciente está descrito en la sección siguiente. Los conteos incluyen documentación/CSS/HTML; no miden comportamiento ni tamaño de trabajo pendiente.
 
 ## Diferencial actual y cambios que no están en Victor
 
