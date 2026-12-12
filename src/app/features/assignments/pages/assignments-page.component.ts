@@ -246,6 +246,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   // externas. Al abrir una ajena, el formulario conserva el modo limitado
   // que solo permite modificar `studentEnrollments`.
   catalogScope = signal<AssignmentCatalogScope>('GLOBAL');
+  selectedCatalogCycleCode = signal('');
   shareGroupSearch = signal('');
   modeTab = signal<AssignmentModeTab>('Escolarizado');
   formMessage = '';
@@ -270,6 +271,26 @@ export class AssignmentsPageComponent implements OnDestroy {
   readonly activeCycle = this.cyclesRepository.activeCycle;
 
   readonly activeCycleCode = computed(() => this.activeCycle()?.code ?? 'Pendiente de configurar');
+  readonly currentCatalogCycle = computed(() => this.activeCycle());
+  readonly selectedHistoricalCatalogCycle = computed(() => {
+    const selectedCycleCode = this.selectedCatalogCycleCode();
+
+    return this.cycles().find((cycle) =>
+      cycle.code === selectedCycleCode && cycle.status === 'Cerrado',
+    ) ?? null;
+  });
+  readonly catalogCycle = computed(() => {
+    return this.selectedHistoricalCatalogCycle() ?? this.currentCatalogCycle();
+  });
+  readonly catalogCycleCode = computed(() => this.catalogCycle()?.code ?? 'Sin ciclo disponible');
+  readonly isClosedCatalogCycle = computed(() => this.catalogCycle()?.status === 'Cerrado');
+  readonly isHistoricalCatalogView = computed(() => Boolean(this.selectedHistoricalCatalogCycle()));
+  readonly historicalCatalogCycles = computed(() =>
+    this.cycles()
+      .filter((cycle) => cycle.status === 'Cerrado')
+      .slice()
+      .sort((a, b) => b.code.localeCompare(a.code, 'es')),
+  );
 
   ngOnDestroy(): void {
     this.clearFormMessageTimeout();
@@ -312,15 +333,19 @@ export class AssignmentsPageComponent implements OnDestroy {
   readonly canReviewAssignments = computed(() => this.canSeeAllAssignments());
 
   /**
-   * Los roles personalizados con permiso de consulta en Asignaciones no
-   * capturan ni modifican datos: trabajan siempre sobre el catálogo global.
+   * Sistemas con acceso a Asignaciones conserva la consulta global aunque
+   * no tenga permiso de edición. Los roles personalizados de consulta
+   * también usan este catálogo, sin obtener permisos de escritura.
    */
   readonly usesGlobalCatalogOnly = computed(() => {
     const appUser = this.session()?.appUser;
 
-    return appUser?.status === 'Activo'
+    return this.canViewAssignments()
       && !this.canSeeAllAssignments()
-      && this.modulePermissionService.customPermissionFor(appUser, 'asignaciones') === 'view';
+      && (
+        this.isSystemsUser()
+        || this.modulePermissionService.customPermissionFor(appUser, 'asignaciones') === 'view'
+      );
   });
 
   /**
@@ -538,30 +563,30 @@ export class AssignmentsPageComponent implements OnDestroy {
     return Array.from(programCodes).sort((a, b) => a.localeCompare(b, 'es'));
   }
 
-  readonly catalogAssignmentsForActiveCycle = computed(() => {
-    const activeCycle = this.activeCycle();
+  readonly catalogAssignmentsForSelectedCycle = computed(() => {
+    const catalogCycle = this.catalogCycle();
 
-    if (!activeCycle || !this.canViewAssignments()) {
+    if (!catalogCycle || !this.canViewAssignments()) {
       return [];
     }
 
     return this.assignments().filter((assignment) => {
       return !this.isAssignmentDeleted(assignment)
-        && assignment.cycle === activeCycle.code
+        && assignment.cycle === catalogCycle.code
         && !this.shouldHideLegacySharedDestination(assignment)
         && this.assignmentMatchesCatalogScope(assignment);
     });
   });
 
   readonly assignmentsForCurrentTab = computed(() =>
-    this.catalogAssignmentsForActiveCycle()
+    this.catalogAssignmentsForSelectedCycle()
       .filter((assignment) => this.assignmentMode(assignment) === this.modeTab()),
   );
 
   readonly assignmentSearchIndex = computed(() => {
     const index = new Map<string, string>();
 
-    for (const assignment of this.catalogAssignmentsForActiveCycle()) {
+    for (const assignment of this.catalogAssignmentsForSelectedCycle()) {
       index.set(assignment.id, this.normalizeSearch(this.assignmentSearchText(assignment)));
     }
 
@@ -611,21 +636,22 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   readonly reportAssignments = computed(() => {
-    const activeCycle = this.activeCycle();
+    const catalogCycle = this.catalogCycle();
 
-    if (!activeCycle || !this.canViewAssignments()) {
+    if (!catalogCycle || !this.canViewAssignments()) {
       return [];
     }
 
     return this.assignments()
       .filter((assignment) => {
         if (this.isAssignmentDeleted(assignment)
-          || assignment.cycle !== activeCycle.code
+          || assignment.cycle !== catalogCycle.code
           || this.shouldHideLegacySharedDestination(assignment)) {
           return false;
         }
 
-        if (this.canSeeAllAssignments()) {
+        // La exportación de Sistemas depende del acceso de consulta, no de edición.
+        if (this.isSystemsUser()) {
           return true;
         }
 
@@ -663,7 +689,7 @@ export class AssignmentsPageComponent implements OnDestroy {
       counts.set(tab, 0);
     }
 
-    for (const assignment of this.catalogAssignmentsForActiveCycle()) {
+    for (const assignment of this.catalogAssignmentsForSelectedCycle()) {
       if (!this.assignmentStatusMatchesFilter(assignment)
         || !this.assignmentMatchesIndexedSearch(assignment, normalizedQuery, searchTokens, searchIndex)) {
         continue;
@@ -741,11 +767,11 @@ export class AssignmentsPageComponent implements OnDestroy {
       return 'Sin permisos para consultar asignaciones';
     }
 
-    if (!this.activeCycle()) {
-      return 'Sin ciclo activo';
+    if (!this.catalogCycle()) {
+      return 'Sin ciclo disponible';
     }
 
-    if (!this.catalogAssignmentsForActiveCycle().length) {
+    if (!this.catalogAssignmentsForSelectedCycle().length) {
       return this.isGlobalCatalogVisible()
         ? 'Sin asignaciones en el catalogo global'
         : 'Sin asignaciones propias';
@@ -759,24 +785,24 @@ export class AssignmentsPageComponent implements OnDestroy {
   });
 
   readonly emptyAssignmentsMessage = computed(() => {
-    const activeCycleCode = this.activeCycleCode();
+    const catalogCycleCode = this.catalogCycleCode();
 
     if (!this.canViewAssignments()) {
       return 'Tu usuario no tiene permiso activo para consultar el modulo Asignaciones.';
     }
 
-    if (!this.activeCycle()) {
-      return 'Configura un ciclo activo para consultar asignaciones operativas.';
+    if (!this.catalogCycle()) {
+      return 'No hay un ciclo disponible para consultar asignaciones.';
     }
 
-    if (!this.catalogAssignmentsForActiveCycle().length) {
+    if (!this.catalogAssignmentsForSelectedCycle().length) {
       return this.isGlobalCatalogVisible()
-        ? `No hay asignaciones registradas en el ciclo ${activeCycleCode}.`
-        : `No hay asignaciones propias en el ciclo ${activeCycleCode}. Activa Catalogo global para consultar las demas coordinaciones.`;
+        ? `No hay asignaciones registradas en el ciclo ${catalogCycleCode}.`
+        : `No hay asignaciones propias en el ciclo ${catalogCycleCode}. Activa Catalogo global para consultar las demas coordinaciones.`;
     }
 
     if (!this.assignmentsForCurrentTab().length) {
-      return `Hay ${this.catalogAssignmentsForActiveCycle().length} asignacion(es) del ciclo ${activeCycleCode} en ${this.isGlobalCatalogVisible() ? 'Catalogo global' : 'Mis programas'}, pero ninguna corresponde a la pestana ${this.modeTab()}.`;
+      return `Hay ${this.catalogAssignmentsForSelectedCycle().length} asignacion(es) del ciclo ${catalogCycleCode} en ${this.isGlobalCatalogVisible() ? 'Catalogo global' : 'Mis programas'}, pero ninguna corresponde a la pestana ${this.modeTab()}.`;
     }
 
     return `Hay ${this.assignmentsForCurrentTab().length} asignacion(es) en ${this.modeTab()}, pero ninguna coincide con el estado o la busqueda actual.`;
@@ -1463,6 +1489,11 @@ export class AssignmentsPageComponent implements OnDestroy {
     this.resetPagination();
   }
 
+  selectCatalogCycle(event: Event): void {
+    this.selectedCatalogCycleCode.set((event.target as HTMLSelectElement).value);
+    this.resetPagination();
+  }
+
   selectModeTab(tab: AssignmentModeTab): void {
     this.modeTab.set(tab);
     this.searchQuery.set('');
@@ -1510,11 +1541,11 @@ export class AssignmentsPageComponent implements OnDestroy {
       return;
     }
 
-    const activeCycle = this.activeCycleCode();
+    const catalogCycle = this.catalogCycleCode();
     const rows = [
       ['SPAI TUP - Reporte de asignaciones'],
-      ['Ciclo', activeCycle],
-      ['Alcance', this.canSeeAllAssignments() ? 'Catalogo global' : 'Capturas propias y clases compartidas con tus programas'],
+      ['Ciclo', catalogCycle],
+      ['Alcance', this.isSystemsUser() ? 'Catalogo global' : 'Capturas propias y clases compartidas con tus programas'],
       ['Generado', this.formatReportDateTime(new Date())],
       [],
       [
@@ -1544,7 +1575,7 @@ export class AssignmentsPageComponent implements OnDestroy {
     const anchor = document.createElement('a');
 
     anchor.href = url;
-    anchor.download = this.reportFileName(activeCycle);
+    anchor.download = this.reportFileName(catalogCycle);
     anchor.click();
     URL.revokeObjectURL(url);
     this.showTemporaryFormMessage(`Reporte generado con ${assignments.length} asignacion(es).`);
@@ -1556,7 +1587,9 @@ export class AssignmentsPageComponent implements OnDestroy {
     }
 
     if (this.usesGlobalCatalogOnly()) {
-      return 'Vista de consulta - Catalogo global';
+      return this.isSystemsUser()
+        ? 'Vista Sistemas - Catalogo global (solo consulta)'
+        : 'Vista de consulta - Catalogo global';
     }
 
     return this.catalogScope() === 'GLOBAL'
@@ -1600,7 +1633,11 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   assignmentTableColumnCount(): number {
-    return this.isEnglishTab() ? 7 : 9;
+    const baseColumns = this.isEnglishTab() ? 6 : 8;
+
+    return this.canManageAssignments() && !this.isClosedCatalogCycle()
+      ? baseColumns + 1
+      : baseColumns;
   }
 
   subjectPickerLabel(subject: Subject): string {
@@ -2196,7 +2233,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   canEditAssignment(_assignment: AcademicAssignment): boolean {
-    if (!this.canManageAssignments()) {
+    if (!this.canManageAssignments() || this.isClosedCatalogCycle()) {
       return false;
     }
 
@@ -2251,7 +2288,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   canDeleteAssignment(assignment: AcademicAssignment): boolean {
-    if (!this.canManageAssignments()) {
+    if (!this.canManageAssignments() || this.isClosedCatalogCycle()) {
       return false;
     }
 
@@ -2814,7 +2851,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   private assignmentReportParticipation(assignment: AcademicAssignment): string {
-    if (this.canSeeAllAssignments()) {
+    if (this.isSystemsUser()) {
       return 'Catalogo global';
     }
 
@@ -2897,7 +2934,7 @@ export class AssignmentsPageComponent implements OnDestroy {
   }
 
   private reportFileName(cycle: string): string {
-    const scope = this.canSeeAllAssignments() ? 'catalogo-global' : 'mis-capturas';
+    const scope = this.isSystemsUser() ? 'catalogo-global' : 'mis-capturas';
     const normalizedCycle = cycle.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     const date = new Date().toISOString().slice(0, 10);
 

@@ -4,18 +4,18 @@
 
 ## Referencias y alcance
 
-| Repositorio | Rama | HEAD documental observado |
+| Repositorio | Rama | HEAD de comparación antes del port |
 | --- | --- | --- |
-| lizyoymendez-lab/SPAI-TUP | main | 1d16329d370f4a40edac22e4dda29229c955387d |
-| victoryama-wq/SPAI-TUP | main | f67cca1f2fbc9c76e44aa579100e4ad4511cfbae |
+| lizyoymendez-lab/SPAI-TUP | main | f140fa951fa98363f70109dbe514ab0fe22fb019 |
+| victoryama-wq/SPAI-TUP | main | a07acae9af9a4caa5e19a68ebe5da8552d748c16 |
 
 El cotejo histórico previo a la documentación de continuidad usó Lizett d8f46051698a4d9989961c3c18214365956d8a50, Victor 646280fb67180b42b200fbc814e8d99652f58f40 y la base común 6e40eb988f5a9f2d6cb9471595f7383acc3fb5e2. En ese snapshot había 33 commits exclusivos de Lizett y 2 de Victor; el diff reportó 16 rutas, 467 inserciones y 900 eliminaciones. El corte más reciente está descrito en la sección siguiente. Los conteos incluyen documentación/CSS/HTML; no miden comportamiento ni tamaño de trabajo pendiente.
 
-## Diferencial actual y cambios que no están en Victor
+## Diferencial previo al port de código a Victor
 
-Comparación de los refs observados el 12/12/2026: Lizett main 1d16329d370f4a40edac22e4dda29229c955387d y Victor main f67cca1f2fbc9c76e44aa579100e4ad4511cfbae. Hay 37 commits exclusivos de Lizett y 6 exclusivos de Victor. Los seis commits exclusivos de Victor son documentales; el diff actual no muestra rutas de código exclusivas de Victor. El diff de árboles tiene 19 rutas (917 inserciones y 484 eliminaciones): 13 rutas de aplicación, 1 configuración de build, 1 recurso de marca y 4 documentos de continuidad/especificación/registro además del CHANGELOG. Los archivos de mapa son iguales entre repos.
+Comparación de los refs observados el 12/12/2026: Lizett main f140fa951fa98363f70109dbe514ab0fe22fb019 y Victor main a07acae9af9a4caa5e19a68ebe5da8552d748c16. Hay 37 commits exclusivos de Lizett y 6 exclusivos de Victor. Los seis commits exclusivos de Victor son documentales; el diff actual no muestra rutas de código exclusivas de Victor. El diff de árboles tiene 19 rutas (917 inserciones y 484 eliminaciones): 13 rutas de aplicación, 1 configuración de build, 1 recurso de marca y 4 documentos de continuidad/especificación/registro además del CHANGELOG. Los archivos de mapa son iguales entre repos.
 
-Por tanto, lo que quedó fuera de Victor en el diferencial observado son estos cambios de Lizett:
+Antes del port, Victor no incluía estos cambios de aplicación de Lizett:
 - Asignaciones: consulta histórica de ciclos cerrados y ajustes de selección, filtros, conteos, reporte y presentación; las acciones de escritura se bloquean en el ciclo cerrado.
 - Docentes: seis correcciones de exportación CSV sobre disponibilidad de datos, alcance global de Sistemas, escape/normalización y descarga.
 - Grupos: retiro de la acción de borrado masivo de grupos del ciclo desde la interfaz.
@@ -23,8 +23,13 @@ Por tanto, lo que quedó fuera de Victor en el diferencial observado son estos c
 - Build: optimizaciones de salida de producción configuradas en angular.json.
 - Documentación: diferencias entre especificación y changelog operativo, además de metadatos propios de cada repo.
 
-Esto describe una diferencia de árboles, no una lista de cambios que deban copiarse íntegramente a Victor. Como Victor es la vía de estabilización, cada bugfix debe probarse allí en el alcance acordado y transferirse deliberadamente al canónico Lizett; no se debe confundir ese flujo con mantener ambas ramas idénticas. La comparación no prueba que ninguna de estas rutas esté activa en Hosting.
-## Clasificación por ruta
+Este era el diferencial antes de la portación solicitada. Victor es la vía de estabilización, pero la sincronización de este conjunto de rutas se hizo por solicitud expresa de Lizett; no implica que ambas ramas deban ser idénticas para siempre ni demuestra que estas rutas estén activas en Hosting.
+## Portación solicitada a Victor
+
+El 12/12/2026 se copiaron a la línea Victor, desde la fuente canónica lizyoymendez-lab/SPAI-TUP en f140fa951fa98363f70109dbe514ab0fe22fb019, las 14 rutas de aplicación/configuración/branding que diferían: angular.json; public/brand/spai-title-logo.png; app.component.ts/html/css; assignments-page.component.ts/html/css; groups-page.component.html; teachers-page.component.ts/html; systems-navigation.component.ts/html/css. Se dejaron aparte los documentos de especificación, estado e historial, que conservan el papel y el registro propios de cada repo.
+
+Después de registrar esta transferencia, estas rutas deben cotejarse contra la fuente canónica antes de otro cambio. No se tocaron datos, Rules, Functions, dependencias ni Hosting. No se ejecutó build ni pruebas: node_modules no está instalado en esta copia. La compilación y las comprobaciones funcionales quedan pendientes; no se instalaron dependencias ni se desplegó.
+## Clasificación por ruta del diferencial previo al port
 
 | Ruta(s) divergente(s) | Diferencia observada y evidencia Git | Clasificación y tratamiento |
 | --- | --- | --- |

@@ -195,50 +195,6 @@
   </div>
 }
 
-@if (isCycleDeleteModalOpen && canManageGroups()) {
-  <div class="modal-backdrop" role="presentation" (click)="cancelDeleteCycleGroups()">
-    <section
-      class="form-panel modal-card delete-modal-card"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="delete-cycle-groups-title"
-      (click)="$event.stopPropagation()"
-    >
-      <div class="panel-title">
-        <div>
-          <span>Accion de Sistemas</span>
-          <h3 id="delete-cycle-groups-title">Eliminar grupos de ciclo</h3>
-        </div>
-        <button class="icon-action" type="button" aria-label="Cerrar confirmacion" (click)="cancelDeleteCycleGroups()">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 6 6 18M6 6l12 12"></path>
-          </svg>
-        </button>
-      </div>
-
-      <div class="delete-summary">
-        <strong>Ciclo {{ selectedCycleCode }}</strong>
-        <span>{{ selectedCycleGroupsCount }} grupos seleccionados</span>
-        <p>Esta accion eliminara todos los grupos del ciclo seleccionado. Podras volver a cargarlos desde CSV.</p>
-      </div>
-
-      @if (deleteGroupError) {
-        <div class="import-feedback has-errors">
-          <strong>No se pudieron eliminar los grupos.</strong>
-          <span>{{ deleteGroupError }}</span>
-        </div>
-      }
-
-      <div class="modal-actions">
-        <button class="secondary-action" type="button" (click)="cancelDeleteCycleGroups()">Cancelar</button>
-        <button class="danger-action" type="button" (click)="deleteSelectedCycleGroups()">
-          Eliminar grupos
-        </button>
-      </div>
-    </section>
-  </div>
-}
-
 @if (previewRows.length && canManageGroups()) {
   <section class="preview-panel" aria-label="Vista previa de grupos">
     <div class="panel-title">
@@ -345,19 +301,6 @@
         </select>
       </label>
 
-      @if (canManageGroups() && selectedCycleCode) {
-        <span class="cycle-delete-tooltip" [attr.data-tooltip]="deleteCycleGroupsActionTitle()">
-          <button
-            class="danger-action compact-danger-action"
-            type="button"
-            [disabled]="!canDeleteSelectedCycleGroups()"
-            [attr.aria-label]="deleteCycleGroupsActionTitle()"
-            (click)="askDeleteCycleGroups()"
-          >
-            Eliminar
-          </button>
-        </span>
-      }
     </div>
 
     @if (activeCycle(); as cycle) {

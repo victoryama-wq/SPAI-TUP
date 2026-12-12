@@ -129,9 +129,14 @@
   </div>
 </section>
 
-@if (formMessage && !isManualModalOpen) {
-  <div class="feedback standalone-feedback dismissible-feedback">
-    <strong>{{ formMessage }}</strong>
+@if ((formMessage || formErrors.length) && !isManualModalOpen) {
+  <div class="feedback standalone-feedback dismissible-feedback" [class.has-errors]="formErrors.length">
+    @if (formMessage) {
+      <strong>{{ formMessage }}</strong>
+    }
+    @for (error of formErrors; track error) {
+      <span>{{ error }}</span>
+    }
     <button type="button" aria-label="Cerrar mensaje" (click)="dismissFormMessage()">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M18 6 6 18M6 6l12 12"></path>

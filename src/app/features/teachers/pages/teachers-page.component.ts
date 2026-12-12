@@ -877,20 +877,16 @@ export class TeachersPageComponent {
     ]
       .map((row) => row.map((value) => this.escapeCsvValue(value)).join(','))
       .join('\n');
-    const blob = new Blob([`\uFEFF${csvContent}\n`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = 'plantilla-docentes.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+    this.downloadCsvFile('plantilla-docentes.csv', csvContent);
   }
 
   downloadTeachersCoordinationReport(): void {
     if (!this.canDownloadTeacherReport()) {
       return;
     }
+
+    this.formMessage = '';
+    this.formErrors = [];
 
     const headers = [
       'coordinacion_asignada',
@@ -908,9 +904,14 @@ export class TeachersPageComponent {
       'rol_alta',
       'actualizacion',
     ];
-    const reportTeachers = this.isAcademicCoordination()
-      ? this.myTeachers()
-      : this.activeTeacherRecords();
+    const reportTeachers = this.activeTeacherRecords();
+
+    if (!reportTeachers.length) {
+      this.formMessage = 'Actualizando el catalogo de docentes desde el servidor. Vuelve a descargar el reporte en unos segundos.';
+      void this.refreshTeachersForReport();
+      return;
+    }
+
     const rows = reportTeachers
       .slice()
       .sort((a, b) => {
@@ -938,16 +939,9 @@ export class TeachersPageComponent {
       .map((row) => row.map((value) => this.escapeCsvValue(value)).join(','))
       .join('\n');
     const dateStamp = new Date().toISOString().slice(0, 10);
-    const blob = new Blob([`\uFEFF${csvContent}\n`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = this.isAcademicCoordination()
-      ? `docentes-de-mi-coordinacion-${dateStamp}.csv`
-      : `docentes-por-coordinacion-${dateStamp}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const filename = `docentes-por-coordinacion-${dateStamp}.csv`;
+    this.downloadCsvFile(filename, csvContent);
+    this.formMessage = `Reporte de docentes descargado: ${rows.length} registro(s).`;
   }
 
   downloadPendingTeachersMoodleCsv(): void {
@@ -984,14 +978,7 @@ export class TeachersPageComponent {
       .map((row) => row.map((value) => this.escapeCsvValue(value)).join(','))
       .join('\n');
     const dateStamp = new Date().toISOString().slice(0, 10);
-    const blob = new Blob([`\uFEFF${csvContent}\n`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = `docentes-pendientes-moodle-${dateStamp}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    this.downloadCsvFile(`docentes-pendientes-moodle-${dateStamp}.csv`, csvContent);
   }
 
   openLifecycleExportModal(): void {
@@ -1099,14 +1086,10 @@ export class TeachersPageComponent {
     const csvContent = [headers, ...rows]
       .map((row) => row.map((value) => this.escapeCsvValue(value)).join(','))
       .join('\n');
-    const blob = new Blob([`\uFEFF${csvContent}\n`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = `docentes-nuevos-reingresos-${this.lifecycleExportFrom}-a-${this.lifecycleExportTo}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    this.downloadCsvFile(
+      `docentes-nuevos-reingresos-${this.lifecycleExportFrom}-a-${this.lifecycleExportTo}.csv`,
+      csvContent,
+    );
     this.closeLifecycleExportModal();
   }
 
@@ -2039,7 +2022,32 @@ export class TeachersPageComponent {
     return error instanceof Error ? error.message : 'Intentalo de nuevo.';
   }
 
-  private escapeCsvValue(value: string): string {
-    return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  private escapeCsvValue(value: unknown): string {
+    const text = value === null || value === undefined ? '' : String(value);
+
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  }
+
+  private downloadCsvFile(filename: string, csvContent: string): void {
+    const blob = new Blob([`\uFEFF${csvContent}\n`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
+
+  private async refreshTeachersForReport(): Promise<void> {
+    try {
+      await this.teachersRepository.refreshFromServer();
+      this.formMessage = this.activeTeacherRecords().length
+        ? 'Catalogo actualizado. Ya puedes descargar el reporte de docentes.'
+        : 'El catalogo de docentes no tiene registros vigentes para el reporte.';
+    } catch (error) {
+      this.formErrors = [`No se pudo actualizar el catalogo de docentes. ${this.errorMessage(error)}`];
+      this.formMessage = '';
+    }
   }
 }

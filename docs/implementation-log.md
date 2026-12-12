@@ -43,3 +43,11 @@ El estado vigente se conserva en PROJECT_STATUS.md. El resumen de publicaciones 
 - Clasificación y alcance de los cambios no presentes en Victor: docs/REPOSITORY-DIVERGENCE.md. Esto no implica portarlos todos; Victor estabiliza los bugfixes concretos antes de transferirlos al canónico.
 - Verificación: refs, historial, nombre de rutas y diff --stat. Sin build, pruebas funcionales ni lectura de Hosting.
 - Pendiente: cotejar por lectura el bundle de Hosting con el manifiesto canónico antes de atribuir cambios a producción.
+
+## IMP-2026-12-12-002 — Portación de rutas canónicas a Victor
+- Fecha/zona: 12/12/2026, America/Cancun.
+- Solicitud: Lizett pidió agregar a Victor los cambios de aplicación identificados en el diferencial.
+- Fuente: lizyoymendez-lab/SPAI-TUP, main f140fa951fa98363f70109dbe514ab0fe22fb019. Base de Victor antes del port: a07acae9af9a4caa5e19a68ebe5da8552d748c16.
+- Alcance: se copiaron 14 rutas de aplicación/configuración/branding: angular.json, marca, shell, Asignaciones, Grupos, Docentes y navegación de Sistemas. No se sincronizaron documentos de estado/especificación/historial.
+- Verificación: git diff --check; comparación de rutas frente al canónico. No se ejecutó build ni pruebas porque node_modules no está instalado. No se modificaron dependencias, Rules, Functions, datos ni Hosting.
+- Estado: portación registrada en el commit/push que contiene esta entrada; compilación y comprobaciones funcionales pendientes porque node_modules no está instalado.

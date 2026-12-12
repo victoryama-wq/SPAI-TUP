@@ -1,6 +1,6 @@
 # Estado de SPAI-TUP
 
-**Corte:** 11 de diciembre de 2026, Cancún. **Repo:** victoryama-wq/SPAI-TUP. **Fase:** terminado y en mantenimiento. Esto no es auditoría ni lectura actual de producción.
+**Corte:** 12 de diciembre de 2026, Cancún. **Repo:** victoryama-wq/SPAI-TUP. **Fase:** terminado y en mantenimiento. Esto no es auditoría ni lectura actual de producción.
 
 ## Base revisada
 - Rama main, base antes de la actualización documental: 646280fb67180b42b200fbc814e8d99652f58f40.
@@ -8,6 +8,10 @@
 - Estándar Tecplayacar 0.2.0, commit aa81fbd97a833379107087ca81151764bc3c1cf0; adopción progresiva, no certificación.
 - La fuente del repo no se cotejó con bundles servidos. Mapa clasificado: docs/REPOSITORY-DIVERGENCE.md.
 - Papel: línea de estabilización para corregir errores destinados al repo canónico lizyoymendez-lab/SPAI-TUP, confirmado por Lizett el 11/12/2026. Las correcciones requieren transferencia deliberada al canónico; no se sincronizan ni despliegan automáticamente. El commit que sirve Hosting sigue sin verificarse.
+
+## Estado de estabilización
+- Portación desde lizyoymendez-lab/SPAI-TUP, HEAD f140fa951fa98363f70109dbe514ab0fe22fb019: 14 rutas de aplicación/configuración/branding. Los documentos de estado e historial permanecen propios de este repo.
+- No se ejecutó build ni pruebas porque node_modules no está instalado. Hosting/Functions/Rules no cambiaron.
 
 ## Plataforma del manifiesto/lockfile
 - Angular declarado ^20.0.0; lock 20.3.23.
@@ -23,10 +27,10 @@ Pendientes registrados a esa fecha: recepción real de correo, intento real de a
 
 ## Prioridades
 1. Leer la versión activa de Hosting y cotejar su manifiesto con la fuente canónica (lizyoymendez-lab/SPAI-TUP) antes de atribuir código o preparar despliegues.
-2. Revisar las rutas funcionales divergentes: Asignaciones (histórico y permisos), Docentes (alcance de reportes) y Grupos (acción masiva retirada); reutilizar sólo pruebas que correspondan a la misma revisión.
+2. Compilar y revisar en demo los recorridos afectados cuando las dependencias estén disponibles; conservar la evidencia y probar sobre esta misma revisión.
 3. Crear regresiones de Rules/Functions con emuladores para permisos, ciclo, estados y ámbito.
 4. Medir lecturas/latencias con datos ficticios; el FirestoreRepository genérico escucha su query sin limit, pero no se midió el impacto.
 5. Registrar cualquier prueba posterior de correo/alta sólo cuando se acuerde y ocurra; no repetir eventos históricos.
 
 ## Punto para reanudar
-Siguiente acción: para un bugfix, estabilizar primero aquí y luego transferirlo deliberadamente al canónico; consultar Hosting por lectura antes de atribuir un commit o publicar. Hasta entonces, no integrar ramas ni atribuir una versión a producción. Código, migraciones y despliegues no iniciados en esta actualización.
+Siguiente acción: instalar/restaurar dependencias de forma controlada y compilar; después validar en demo los recorridos afectados. Consultar Hosting por lectura antes de atribuir un commit o publicar. Hasta entonces, no integrar ramas ni atribuir una versión a producción. Código, migraciones y despliegues no iniciados en esta actualización.

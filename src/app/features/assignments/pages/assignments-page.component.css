@@ -562,7 +562,21 @@ th {
   align-items: end;
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(720px, 1fr) minmax(150px, 180px);
+  grid-template-columns: minmax(420px, 1fr) minmax(150px, 180px) minmax(170px, 210px);
+}
+
+.historical-cycle-notice {
+  align-items: center;
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 10px;
+  color: #ffffff;
+  display: flex;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-top: 14px;
+  padding: 10px 14px;
 }
 
 .filters label,
@@ -2304,6 +2318,12 @@ td[colspan] {
   color: #1457d6;
 }
 
+.table-panel > .panel-title .cycle-chip.historical {
+  background: #fff7ed;
+  border-color: #fdba74;
+  color: #9a3412;
+}
+
 .table-panel > .panel-title .primary-action {
   background: #ffffff;
   border: 1px solid #ffffff;
@@ -2323,7 +2343,7 @@ td[colspan] {
 
 .table-panel > .panel-title .filters {
   gap: 12px;
-  grid-template-columns: minmax(300px, 1fr) minmax(160px, 190px);
+  grid-template-columns: minmax(300px, 1fr) minmax(160px, 190px) minmax(180px, 210px);
   max-width: 1060px;
 }
 
@@ -2332,7 +2352,8 @@ td[colspan] {
 }
 
 .table-panel > .panel-title .search-box,
-.table-panel > .panel-title .status-filter select {
+.table-panel > .panel-title .status-filter select,
+.table-panel > .panel-title .cycle-history-filter select {
   background: #ffffff;
   border-color: rgba(255, 255, 255, .72);
 }
@@ -2587,6 +2608,47 @@ td[colspan] {
     grid-row: 4;
     margin-inline: 18px;
     padding-bottom: 24px;
+  }
+}
+
+/* El aviso histórico se integra debajo de los filtros, sin cubrir el título. */
+@media (min-width: 1200px) {
+  .table-panel > .panel-title.has-historical-notice {
+    height: 326px;
+    min-height: 326px;
+  }
+
+  .table-panel > .panel-title.has-historical-notice .filters {
+    grid-template-columns: minmax(280px, 1fr) minmax(140px, 180px) minmax(170px, 210px);
+  }
+
+  .table-panel > .panel-title.has-historical-notice .historical-cycle-notice {
+    left: 36px;
+    margin: 0;
+    padding: 9px 12px;
+    position: absolute;
+    right: 420px;
+    top: 220px;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  .table-panel > .panel-title.has-historical-notice {
+    height: 390px;
+    min-height: 390px;
+  }
+
+  .table-panel > .panel-title.has-historical-notice .filters {
+    grid-template-columns: 1fr;
+  }
+
+  .table-panel > .panel-title.has-historical-notice .historical-cycle-notice {
+    left: 36px;
+    margin: 0;
+    padding: 9px 12px;
+    position: absolute;
+    right: 400px;
+    top: 280px;
   }
 }
 
@@ -3193,5 +3255,146 @@ td[colspan] {
     grid-row: 4;
     margin-inline: 18px;
     padding-bottom: 24px;
+  }
+}
+
+/* El selector histórico debe mantener su espacio; nunca se superpone a las pestañas. */
+@media (min-width: 1200px) {
+  .table-panel > .panel-title:has(.historical-cycle-notice) {
+    height: 326px !important;
+    min-height: 326px !important;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1199px) {
+  .table-panel > .panel-title {
+    display: grid !important;
+    gap: 16px;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 20px 24px !important;
+    position: static !important;
+  }
+
+  .table-panel > .panel-title .panel-heading-row {
+    display: grid !important;
+    gap: 14px;
+    grid-template-columns: 1fr;
+    position: static !important;
+  }
+
+  .table-panel > .panel-title .panel-heading-copy,
+  .table-panel > .panel-title .panel-heading-actions,
+  .table-panel > .panel-title .filters,
+  .table-panel > .panel-title > .assignments-side-panel,
+  .table-panel > .panel-title .historical-cycle-notice {
+    left: auto !important;
+    margin: 0 !important;
+    position: static !important;
+    right: auto !important;
+    top: auto !important;
+    transform: none !important;
+    width: auto !important;
+  }
+
+  .table-panel > .panel-title .panel-heading-actions {
+    justify-content: flex-start;
+  }
+
+  .table-panel > .panel-title .filters {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 180px) minmax(170px, 210px) !important;
+  }
+
+  .table-panel > .panel-title > .assignments-side-panel {
+    display: block !important;
+  }
+}
+
+@media (max-width: 639px) {
+  .table-panel > .panel-title {
+    gap: 14px;
+  }
+
+  .table-panel > .panel-title .filters {
+    grid-template-columns: 1fr !important;
+  }
+
+  .table-panel > .panel-title .historical-cycle-notice {
+    margin: 0 !important;
+  }
+}
+
+/* Estructura final del encabezado: sin coordenadas absolutas que invadan las pestañas. */
+@media (min-width: 900px) and (max-width: 1399px) {
+  .table-panel > .panel-title,
+  .table-panel > .panel-title:has(.historical-cycle-notice) {
+    display: grid !important;
+    height: auto !important;
+    min-height: 0 !important;
+    position: static !important;
+  }
+
+  .table-panel > .panel-title .panel-heading-row,
+  .table-panel > .panel-title .panel-heading-copy,
+  .table-panel > .panel-title .panel-heading-actions,
+  .table-panel > .panel-title .filters,
+  .table-panel > .panel-title > .assignments-side-panel,
+  .table-panel > .panel-title .historical-cycle-notice {
+    left: auto !important;
+    position: static !important;
+    right: auto !important;
+    top: auto !important;
+    transform: none !important;
+  }
+}
+
+@media (min-width: 1400px) {
+  .table-panel > .panel-title,
+  .table-panel > .panel-title:has(.historical-cycle-notice) {
+    display: grid !important;
+    gap: 16px 24px;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 22px 36px !important;
+    position: static !important;
+  }
+
+  .table-panel > .panel-title .panel-heading-row {
+    display: grid !important;
+    gap: 18px;
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    position: static !important;
+  }
+
+  .table-panel > .panel-title .panel-heading-copy,
+  .table-panel > .panel-title .panel-heading-actions,
+  .table-panel > .panel-title .filters,
+  .table-panel > .panel-title > .assignments-side-panel,
+  .table-panel > .panel-title .historical-cycle-notice {
+    left: auto !important;
+    margin: 0 !important;
+    position: static !important;
+    right: auto !important;
+    top: auto !important;
+    transform: none !important;
+    width: auto !important;
+  }
+
+  .table-panel > .panel-title .filters,
+  .table-panel > .panel-title .historical-cycle-notice {
+    grid-column: 1;
+  }
+
+  .table-panel > .panel-title .filters {
+    grid-template-columns: minmax(280px, 1fr) minmax(140px, 180px) minmax(170px, 210px) !important;
+  }
+
+  .table-panel > .panel-title > .assignments-side-panel {
+    align-self: stretch;
+    display: block !important;
+    grid-column: 2;
+    grid-row: 1 / span 3;
   }
 }

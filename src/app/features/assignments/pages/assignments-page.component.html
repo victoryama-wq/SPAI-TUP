@@ -35,7 +35,7 @@
 }
 
 <section class="table-panel" aria-label="Tabla de asignaciones">
-  <div class="panel-title">
+  <div class="panel-title" [class.has-historical-notice]="isHistoricalCatalogView()">
         <div class="panel-heading-row">
           <div class="panel-heading-copy">
             <span>Planeacion academica</span>
@@ -66,11 +66,15 @@
                 <span>Catalogo global</span>
               </span>
             }
-            <span class="cycle-chip" [class.pending]="!activeCycle()">
-              Ciclo activo
-              <strong>{{ activeCycleCode() }}</strong>
-            </span>
-            @if (canManageAssignments()) {
+            @if (catalogCycle()) {
+              <span class="cycle-chip" [class.historical]="isHistoricalCatalogView()">
+                {{ isHistoricalCatalogView() ? 'Consulta histórica' : 'Ciclo actual' }}
+                <strong>{{ catalogCycleCode() }}</strong>
+              </span>
+            } @else {
+              <span class="cycle-chip pending">Sin ciclo activo</span>
+            }
+            @if (canManageAssignments() && !isClosedCatalogCycle()) {
               <button
                 class="primary-action"
                 type="button"
@@ -122,7 +126,29 @@
               }
             </select>
           </label>
+          <label class="cycle-history-filter">
+            <span>Ciclos históricos</span>
+            <select [value]="selectedCatalogCycleCode() || currentCatalogCycle()?.code || ''" (change)="selectCatalogCycle($event)">
+              <option value="">Selecciona un ciclo histórico</option>
+              @if (currentCatalogCycle(); as currentCycle) {
+                <option [value]="currentCycle.code">Ciclo actual — {{ currentCycle.code }}</option>
+              }
+              @if (historicalCatalogCycles().length) {
+                <optgroup label="Ciclos cerrados">
+                  @for (cycle of historicalCatalogCycles(); track cycle.id) {
+                    <option [value]="cycle.code">Histórico — {{ cycle.code }}</option>
+                  }
+                </optgroup>
+              }
+            </select>
+          </label>
         </div>
+
+        @if (isHistoricalCatalogView()) {
+          <aside class="historical-cycle-notice" role="status">
+            Estás consultando un ciclo cerrado. Sus asignaciones, docentes, grupos y matrículas se muestran solo para consulta y reporte.
+          </aside>
+        }
 
         <aside class="assignments-side-panel" aria-label="Seguimiento de asignaciones">
           <section class="assignment-side-card tracking-card">
@@ -198,7 +224,7 @@
             }
             <th>{{ isEnglishTab() ? 'Adicionales al nombre' : 'Observaciones' }}</th>
             <th class="center-column">Estado</th>
-            @if (canManageAssignments()) {
+            @if (canManageAssignments() && !isClosedCatalogCycle()) {
               <th>Acciones</th>
             }
           </tr>

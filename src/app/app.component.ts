@@ -12,6 +12,7 @@ import { CyclesRepository } from './features/cycles/data/cycles.repository';
 import { SystemRequestsRepository } from './features/system-requests/data/system-requests.repository';
 import { AppUser, ModuleAccess } from './features/users/data/users.repository';
 import { ConfirmationDialogComponent } from './shared/confirmation/confirmation-dialog.component';
+import { SystemsNavigationComponent } from './shared/navigation/systems-navigation.component';
 
 interface NavItem {
   label: string;
@@ -43,7 +44,7 @@ const ACADEMIC_COORDINATION_NAV_MODULES: ReadonlyArray<keyof ModuleAccess> = [
 
 @Component({
   selector: 'spai-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LoginPageComponent, ConfirmationDialogComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LoginPageComponent, ConfirmationDialogComponent, SystemsNavigationComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
 })
@@ -110,6 +111,9 @@ export class AppComponent {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   });
   readonly unreadSystemNotificationsCount = computed(() => this.unreadSystemNotifications().length);
+  readonly usesSystemsNavigation = computed(() =>
+    this.userSessionService.session()?.appUser?.role.toLowerCase().includes('sistemas') ?? false,
+  );
   readonly visibleNavItems = computed(() => {
     const appUser = this.userSessionService.session()?.appUser;
 
@@ -439,6 +443,11 @@ export class AppComponent {
     this.isNotificationsMenuOpenSignal.set(false);
   }
 
+  closeAccountMenus(): void {
+    this.isProfileMenuOpenSignal.set(false);
+    this.isNotificationsMenuOpenSignal.set(false);
+  }
+
   toggleNotificationsMenu(): void {
     this.isNotificationsMenuOpenSignal.update((isOpen) => !isOpen);
     this.isProfileMenuOpenSignal.set(false);
@@ -557,6 +566,6 @@ export class AppComponent {
     { label: 'Solicitudes', path: '/solicitudes', moduleKey: 'solicitudes', icon: 'M22 2 11 13M22 2l-7 20-4-9-9-4z' },
     { label: 'Ligas Meet', path: '/ligas-meet', moduleKey: 'ligasMeet', icon: 'M15 10l5-3v10l-5-3v4H4V6h11z' },
     { label: 'Moodle', path: '/moodle', moduleKey: 'moodle', icon: 'M3 9l9-5 9 5-9 5zM7 12v4c3 2 7 2 10 0v-4' },
-    { label: 'Bitacora', path: '/bitacora', moduleKey: 'bitacora', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+    { label: 'Bitacora', path: '/bitacora', moduleKey: 'bitacora', icon: 'M6 2h12v20H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM8 2v20M11 7h4M11 11h4M11 15h3' },
   ];
 }
